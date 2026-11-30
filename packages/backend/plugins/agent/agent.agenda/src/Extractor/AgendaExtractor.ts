@@ -13,51 +13,39 @@ import {
     TimeUtils,
     formatError,
 } from "scorpio.ai";
-import {
-    AgendaPriority,
-    AgendaTriggerAction,
-    type AgendaRecord,
-} from "../types";
+import { AgendaPriority, type AgendaItem } from "../types";
 import {
     AgendaRenderMode,
     formatAgendaRecordsXml,
 } from "../format";
 import { T_AgendaExtractorSystemPrompt, T_AgendaName, T_AgendaSelectorSystemPrompt } from "../tokens";
-import { createAgendaTriggerSchemas } from "../triggerSchemas";
+import { AgendaScheduleSchema, AgendaSchedulePatchSchema } from "../triggerSchemas";
 import { type AgendaAction, AgendaActionType, IAgendaExtractor } from "./IAgendaExtractor";
 import { AgendaOverflowSelector } from "./AgendaOverflowSelector";
 
-const ActionSchema = z.enum(AgendaTriggerAction).optional().describe('Per-trigger delivery mode. notify (default), notify_and_record (also records the fire into the conversation history), invoke.');
-const MessageSchema = z.string().min(1).describe('REQUIRED per-trigger fire-time text — the exact words delivered WHEN this trigger fires, phrased as a present-moment ping ("Time to drink water"), NOT as a request to set a reminder ("remind me to drink water in 2 min" ✗). No fallback to content; if there is no special wording, restate the content. Recorded fires re-enter the conversation, so request-like wording can make this very sync create a duplicate agenda.');
-const { TriggerSpecSchema, TriggerEditSchema } = createAgendaTriggerSchemas({
-    action: ActionSchema,
-    message: MessageSchema,
-    patchMessage: z.string().min(1).optional(),
-});
-
 const CreateArgsSchema = z.object({
-    content: z.string().describe('Canonical, self-contained title. A clean noun-phrase or imperative ("Submit weekly report", "Drink water", "Build a web matching game (timer / levels / shuffle / hints)"); not a reply or a kickoff phrase like "Start by ...". Do NOT bake relative time or schedule into the title ("remind me to drink water in 2 min" ✗ → "Drink water"); timing belongs in triggers. Match the user\'s language. Note: each trigger carries its own required message — content is not the fire-time fallback.'),
+    content: z.string().trim().min(1).describe("Short task title in the user's language."),
     priority: z.enum(AgendaPriority).optional(),
-    triggers: z.array(TriggerSpecSchema).optional().describe('Schedule list; each element carries its own action/message. Omit or [] for a plain todo with no time.'),
+    schedule: AgendaScheduleSchema,
     dueAt: z.string().optional(),
 });
 
-const SetPatchSchema = z.object({
-    content: z.string().optional(),
+const UpdatePatchSchema = z.object({
+    content: z.string().trim().min(1).optional(),
     priority: z.enum(AgendaPriority).optional(),
     dueAt: z.string().nullable().optional(),
-}).describe('Item-level field changes. Omit when only the schedule changes.');
+    schedule: AgendaSchedulePatchSchema.optional(),
+});
 
 const AgendaExtractSchema = z.object({
     actions: z.array(z.discriminatedUnion("type", [
         z.object({ type: z.literal(AgendaActionType.Create), args: CreateArgsSchema }),
         z.object({
             type: z.literal(AgendaActionType.Edit),
-            id: z.number().describe('agenda id from <existing-agenda>.'),
-            set: SetPatchSchema.optional(),
-            triggers: z.array(TriggerEditSchema).optional().describe('Trigger operations, applied in order. Put every related change into ONE edit action so content and schedule land together.'),
+            id: z.number().describe("Agenda item ID from <existing-agenda>."),
+            patch: UpdatePatchSchema,
         }),
-    ])).describe("Agenda actions extracted from the conversation. Return [] if no agenda change is needed."),
+    ])).describe("Explicit scheduled task changes. Return [] when no change is needed."),
 });
 
 export class AgendaExtractor implements IAgendaExtractor {
@@ -131,7 +119,7 @@ export class AgendaExtractor implements IAgendaExtractor {
         return truncateForLog(text);
     }
 
-    async extract(messages: ChatMessage[], existingItems: AgendaRecord[]): Promise<AgendaAction[]> {
+    async extract(messages: ChatMessage[], existingItems: AgendaItem[]): Promise<AgendaAction[]> {
         try {
             const conversation = renderConversation(messages);
             const now = TimeUtils.formatIsoMinute(Date.now());
@@ -199,12 +187,12 @@ export class AgendaExtractor implements IAgendaExtractor {
         }
     }
 
-    private async invokeActions(messages: ChatMessage[], visibleItems: AgendaRecord[]): Promise<AgendaAction[]> {
+    private async invokeActions(messages: ChatMessage[], visibleItems: AgendaItem[]): Promise<AgendaAction[]> {
         const { actions } = await this.modelService.invokeStructured<{ actions: AgendaAction[] }>(
             AgendaExtractSchema,
             messages,
         );
-        const visibleIds = new Set(visibleItems.map(record => record.item.id));
+        const visibleIds = new Set(visibleItems.map(record => record.id));
         return actions.filter(action => {
             if (action.type === AgendaActionType.Create || visibleIds.has(action.id)) return true;
             this.logAgenda('warn', `日程抽取忽略未展示给最终模型的 Edit 动作：#${action.id}`);
@@ -214,7 +202,7 @@ export class AgendaExtractor implements IAgendaExtractor {
 
     private buildExtractionMessages(
         conversation: string,
-        existingItems: AgendaRecord[],
+        existingItems: AgendaItem[],
         mode: AgendaRenderMode.Sync | AgendaRenderMode.Compact,
         now: string,
         candidateSubset = false,

@@ -1,5 +1,5 @@
 import { TimeUtils } from "scorpio.ai";
-import { AgendaTimeUnit, AgendaTriggerKind, type AgendaRelativeTime, type AgendaTrigger } from "./types";
+import { AgendaTimeUnit, AgendaTriggerKind, type AgendaRelativeTime, type AgendaSchedule } from "./types";
 
 /** Agenda 默认触发宽限窗口：错过该时长的 absolute 触发被视为 missed。 */
 export const DEFAULT_GRACE_MS = 24 * 60 * 60 * 1000;
@@ -27,7 +27,7 @@ export function computeInitialNextFire(kind: AgendaTriggerKind, expr: string, no
     return TimeUtils.computeCronNext(expr);
 }
 
-export function computeNextAfterFire(trigger: AgendaTrigger, now = Date.now()): number | null {
+export function computeNextAfterFire(trigger: AgendaSchedule, now = Date.now()): number | null {
     if (trigger.kind === AgendaTriggerKind.Absolute) return null;
     if (trigger.kind === AgendaTriggerKind.Interval) {
         const interval = parseInt(trigger.expr, 10);

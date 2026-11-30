@@ -4,16 +4,12 @@ import { SButton, SFormItem, SInput, SSelect, STextarea } from '@qingfeng346/ui-
 import SessionSelect from '@/components/SessionSelect.vue'
 import type { TriggerDraft } from '@/composables/agendaTriggerDraft'
 
-// 单条触发器的字段表单：直接编辑传入的 reactive draft。
-// 新增弹窗（AgendaTriggerEditModal）与事项编辑内联（AgendaBoard）共用本组件。
+// 事项表单的调度字段。
 const props = defineProps<{
   draft: TriggerDraft
   /** 限定投递会话下拉到该 agenda 模板；不传则展示全部会话。 */
   agendaId?: string
 }>()
-
-// 任一字段变更时通知父组件（内联编辑据此打「未保存」脏标记）。
-const emit = defineEmits<{ (e: 'change'): void }>()
 
 const { t } = useI18n()
 
@@ -34,63 +30,61 @@ const actionOptions = [
   { value: 'invoke', label: t('agenda.action_invoke') },
 ]
 
-function onChange(): void { emit('change') }
 </script>
 
 <template>
   <div class="agenda-trigger-fields">
     <SFormItem :label="t('agenda.trigger_kind')">
-      <SSelect v-model:value="props.draft.kind" class="agenda-trigger-kind" :options="kindOptions" @update:value="onChange" />
+      <SSelect v-model:value="props.draft.kind" class="agenda-trigger-kind" :options="kindOptions" />
     </SFormItem>
 
     <div v-if="props.draft.kind === 'absolute'" class="agenda-trigger-block">
       <SFormItem :label="t('agenda.edit_trigger_at')">
-        <input v-model="props.draft.at" type="datetime-local" class="agenda-trigger-datetime" @change="onChange" />
+        <input v-model="props.draft.at" type="datetime-local" :aria-label="t('agenda.edit_trigger_at')" class="agenda-trigger-datetime" />
       </SFormItem>
     </div>
 
     <div v-else-if="props.draft.kind === 'interval'" class="agenda-trigger-block">
       <SFormItem :label="t('agenda.edit_trigger_every')">
         <div class="agenda-trigger-every">
-          <SInput :value="String(props.draft.amount)" type="number" min="1" class="agenda-trigger-amount" @update:value="(v: string | number) => { props.draft.amount = Number(v); onChange() }" />
-          <SSelect v-model:value="props.draft.unit" :options="unitOptions" @update:value="onChange" />
+          <SInput :value="String(props.draft.amount)" type="number" min="1" class="agenda-trigger-amount" @update:value="(v: string | number) => { props.draft.amount = Number(v) }" />
+          <SSelect v-model:value="props.draft.unit" :options="unitOptions" />
         </div>
       </SFormItem>
       <SFormItem :label="t('agenda.edit_trigger_start_at')" :hint="t('agenda.edit_trigger_start_at_hint')">
         <div class="agenda-trigger-due">
-          <input v-model="props.draft.startAt" type="datetime-local" class="agenda-trigger-datetime" @change="onChange" />
-          <SButton v-if="props.draft.startAt" type="outline" size="small" @click="props.draft.startAt = ''; onChange()">{{ t('agenda.edit_clear_due') }}</SButton>
+          <input v-model="props.draft.startAt" type="datetime-local" :aria-label="t('agenda.edit_trigger_start_at')" class="agenda-trigger-datetime" />
+          <SButton v-if="props.draft.startAt" type="outline" size="small" @click="props.draft.startAt = ''">{{ t('agenda.edit_clear_due') }}</SButton>
         </div>
       </SFormItem>
       <SFormItem :label="t('agenda.edit_trigger_count')" :hint="t('agenda.edit_trigger_count_hint')">
-        <SInput v-model:value="props.draft.count" type="number" min="1" :placeholder="t('agenda.edit_trigger_count_placeholder')" @update:value="onChange" />
+        <SInput v-model:value="props.draft.count" type="number" min="1" :placeholder="t('agenda.edit_trigger_count_placeholder')" />
       </SFormItem>
     </div>
 
     <div v-else-if="props.draft.kind === 'cron'" class="agenda-trigger-block">
       <SFormItem :label="t('agenda.edit_trigger_cron_expr')" :hint="t('agenda.edit_trigger_cron_expr_hint')">
-        <SInput v-model:value="props.draft.expr" :placeholder="'0 0 9 * * 1-5'" @update:value="onChange" />
+        <SInput v-model:value="props.draft.expr" :placeholder="'0 0 9 * * 1-5'" />
       </SFormItem>
       <SFormItem :label="t('agenda.edit_trigger_start_at')" :hint="t('agenda.edit_trigger_start_at_hint')">
         <div class="agenda-trigger-due">
-          <input v-model="props.draft.startAt" type="datetime-local" class="agenda-trigger-datetime" @change="onChange" />
-          <SButton v-if="props.draft.startAt" type="outline" size="small" @click="props.draft.startAt = ''; onChange()">{{ t('agenda.edit_clear_due') }}</SButton>
+          <input v-model="props.draft.startAt" type="datetime-local" :aria-label="t('agenda.edit_trigger_start_at')" class="agenda-trigger-datetime" />
+          <SButton v-if="props.draft.startAt" type="outline" size="small" @click="props.draft.startAt = ''">{{ t('agenda.edit_clear_due') }}</SButton>
         </div>
       </SFormItem>
       <SFormItem :label="t('agenda.edit_trigger_count')" :hint="t('agenda.edit_trigger_count_hint')">
-        <SInput v-model:value="props.draft.count" type="number" min="1" :placeholder="t('agenda.edit_trigger_count_placeholder')" @update:value="onChange" />
+        <SInput v-model:value="props.draft.count" type="number" min="1" :placeholder="t('agenda.edit_trigger_count_placeholder')" />
       </SFormItem>
     </div>
 
     <SFormItem :label="t('agenda.trigger_action')">
-      <SSelect v-model:value="props.draft.action" :options="actionOptions" @update:value="onChange" />
+      <SSelect v-model:value="props.draft.action" :options="actionOptions" />
     </SFormItem>
     <SFormItem :label="t('agenda.trigger_message') + ' *'">
       <STextarea
         v-model:value="props.draft.message"
         :placeholder="t('agenda.edit_trigger_message_placeholder')"
         :rows="3"
-        @update:value="onChange"
       />
     </SFormItem>
     <SFormItem :label="t('agenda.edit_channel_session')" :hint="t('agenda.edit_channel_session_hint')">
@@ -98,7 +92,7 @@ function onChange(): void { emit('change') }
         :model-value="props.draft.channelSessionId || null"
         :agenda="agendaId"
         :empty-label="t('agenda.edit_channel_session_auto')"
-        @update:model-value="(v: number | null) => { props.draft.channelSessionId = v ?? 0; onChange() }"
+        @update:model-value="(v: number | null) => { props.draft.channelSessionId = v ?? 0 }"
       />
     </SFormItem>
   </div>

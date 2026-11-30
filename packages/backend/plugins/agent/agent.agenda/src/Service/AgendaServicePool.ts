@@ -1,7 +1,8 @@
 import { ServiceContainer } from "scorpio.di";
 import { formatError, type ILogger, ILoggerService } from "scorpio.ai";
 import { DEFAULT_PENDING_JOB_LIMIT } from "../limits";
-import { IAgendaStore, type PendingAgendaJobRow } from "../Storage/IAgendaStore";
+import { IAgendaStore } from "../Storage/IAgendaStore";
+import type { PendingAgendaJobRow } from "../Storage/AgendaSyncQueue";
 import { IAgendaTriggerEngine } from "../TriggerEngine/IAgendaTriggerEngine";
 import { IAgendaExtractor } from "../Extractor/IAgendaExtractor";
 import { AgendaService } from "./AgendaService";

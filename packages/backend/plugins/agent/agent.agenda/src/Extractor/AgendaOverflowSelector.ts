@@ -17,7 +17,7 @@ import {
     AGENDA_SYNC_INPUT_TOKEN_CAP,
     DEFAULT_AGENDA_CONTEXT_WINDOW,
 } from "../limits";
-import type { AgendaRecord } from "../types";
+import type { AgendaItem } from "../types";
 
 const IntentAnalysisSchema = z.object({
     shouldSync: z.boolean(),
@@ -34,7 +34,7 @@ const CandidateOutputSchema = z.object({
 });
 
 interface RankedRecord {
-    record: AgendaRecord;
+    record: AgendaItem;
     relevance: number;
     sourceIndex: number;
 }
@@ -64,10 +64,10 @@ export class AgendaOverflowSelector {
 
     async select(
         conversation: string,
-        records: AgendaRecord[],
+        records: AgendaItem[],
         now: string,
         inputBudget: number,
-    ): Promise<AgendaRecord[]> {
+    ): Promise<AgendaItem[]> {
         if (records.length === 0) return [];
 
         const boundedConversation = this.fitConversationToBudget(
@@ -133,10 +133,10 @@ export class AgendaOverflowSelector {
 
     private async selectBatches(
         intents: string[],
-        records: AgendaRecord[],
+        records: AgendaItem[],
         now: string,
         inputBudget: number,
-    ): Promise<AgendaRecord[]> {
+    ): Promise<AgendaItem[]> {
         const rankedRecords = this.rankRecords(intents, records);
         const chunks = this.chunkCards(
             intents,
@@ -151,11 +151,11 @@ export class AgendaOverflowSelector {
             this.logger?.warn(`日程抽取 Selector 批次已达上限，${records.length - scannedCount} 条低相关条目未送入模型（按本地排序）`);
         }
 
-        const rankedById = new Map(rankedRecords.map(candidate => [candidate.record.item.id, candidate] as const));
+        const rankedById = new Map(rankedRecords.map(candidate => [candidate.record.id, candidate] as const));
         const selected = new Map<number, RankedRecord>();
 
         for (const chunk of activeChunks) {
-            const available = new Map(chunk.map(record => [record.item.id, record] as const));
+            const available = new Map(chunk.map(record => [record.id, record] as const));
             try {
                 const output = await this.modelService.invokeStructured<z.infer<typeof CandidateOutputSchema>>(
                     CandidateOutputSchema,
@@ -180,9 +180,9 @@ export class AgendaOverflowSelector {
             } catch (error: any) {
                 this.logger?.warn(`日程抽取 Selector 批次失败，改用本地排序：${formatError(error)}`);
                 for (const record of chunk.slice(0, AGENDA_SYNC_CANDIDATES_PER_BATCH)) {
-                    if (selected.has(record.item.id)) continue;
-                    const ranked = rankedById.get(record.item.id);
-                    selected.set(record.item.id, {
+                    if (selected.has(record.id)) continue;
+                    const ranked = rankedById.get(record.id);
+                    selected.set(record.id, {
                         record,
                         relevance: Math.min(25, ranked?.relevance ?? 0),
                         sourceIndex: ranked?.sourceIndex ?? records.length,
@@ -212,7 +212,7 @@ export class AgendaOverflowSelector {
         ];
     }
 
-    private buildCandidateMessages(intents: string[], records: AgendaRecord[], now: string): ChatMessage[] {
+    private buildCandidateMessages(intents: string[], records: AgendaItem[], now: string): ChatMessage[] {
         return [
             {
                 role: MessageRole.System,
@@ -241,14 +241,14 @@ export class AgendaOverflowSelector {
 
     private chunkCards(
         intents: string[],
-        records: AgendaRecord[],
+        records: AgendaItem[],
         now: string,
         inputBudget: number,
-    ): AgendaRecord[][] {
+    ): AgendaItem[][] {
         const emptyMessages = this.buildCandidateMessages(intents, [], now);
         const cardBudget = Math.max(256, inputBudget - estimateMessagesTokens(emptyMessages));
-        const chunks: AgendaRecord[][] = [];
-        let current: AgendaRecord[] = [];
+        const chunks: AgendaItem[][] = [];
+        let current: AgendaItem[] = [];
         let currentTokens = 0;
         for (const record of records) {
             const recordTokens = estimateTextTokens(formatAgendaXml(record, AgendaRenderMode.Compact));
@@ -264,16 +264,16 @@ export class AgendaOverflowSelector {
         return chunks;
     }
 
-    private rankRecords(intents: string[], records: AgendaRecord[]): RankedRecord[] {
+    private rankRecords(intents: string[], records: AgendaItem[]): RankedRecord[] {
         const normalizedIntents = intents.map(AgendaOverflowSelector.normalize).filter(Boolean);
         const intentFeatures = new Set(normalizedIntents.flatMap(AgendaOverflowSelector.features));
         return records
             .map((record, sourceIndex) => {
-                const content = AgendaOverflowSelector.normalize(record.item.content);
+                const content = AgendaOverflowSelector.normalize(record.content);
                 const compact = AgendaOverflowSelector.normalize(formatAgendaXml(record, AgendaRenderMode.Compact));
                 let relevance = 0;
                 for (const intent of normalizedIntents) {
-                    if (intent.includes(`#${record.item.id}`) || intent.includes(`agenda${record.item.id}`)) relevance += 100;
+                    if (intent.includes(`#${record.id}`) || intent.includes(`agenda${record.id}`)) relevance += 100;
                     if (content && (intent.includes(content) || content.includes(intent))) relevance += 80;
                 }
                 const overlap = AgendaOverflowSelector.features(compact)

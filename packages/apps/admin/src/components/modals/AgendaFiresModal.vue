@@ -3,25 +3,17 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { SBadge, SModal, toast } from '@qingfeng346/ui-kit'
 import { apiFetch } from '@/shared/api'
-import type { AgendaRow, AgendaTrigger, AgendaTriggerFire } from '@/composables/useAgendas'
+import type { AgendaRow, AgendaTriggerFire } from '@/composables/useAgendas'
 
 const { t } = useI18n()
 
 const visible = ref(false)
 const loading = ref(false)
 const fires = ref<AgendaTriggerFire[]>([])
-// 'trigger' = 单条触发器历史；'item' = 整条 item（含其所有触发器）聚合历史。
-const scope = ref<'trigger' | 'item'>('trigger')
 const targetId = ref<number | null>(null)
-
-// item 维度下不同 fire 可能来自不同触发器，列表里标出来源触发器编号。
-const showTriggerId = computed(() => scope.value === 'item')
-
-const title = computed(() => {
-  if (targetId.value == null) return t('agenda.fires_title_plain')
-  const key = scope.value === 'item' ? 'agenda.fires_item_title' : 'agenda.fires_title'
-  return t(key, { id: targetId.value })
-})
+const title = computed(() => targetId.value == null
+  ? t('agenda.fires_title_plain')
+  : t('agenda.fires_item_title', { id: targetId.value }))
 
 function actionLabel(action: AgendaTriggerFire['action']): string { return t(`agenda.action_${action}`) }
 
@@ -44,19 +36,12 @@ async function fetchFires(url: string) {
   }
 }
 
-async function openFor(row: AgendaRow, trigger: AgendaTrigger) {
-  scope.value = 'trigger'
-  targetId.value = trigger.id
-  await fetchFires(`/api/agendas/triggers/${trigger.id}/fires?agendaId=${encodeURIComponent(row.agendaId)}`)
-}
-
 async function openForItem(row: AgendaRow) {
-  scope.value = 'item'
-  targetId.value = row.item.id
-  await fetchFires(`/api/agendas/${row.item.id}/fires?agendaId=${encodeURIComponent(row.agendaId)}`)
+  targetId.value = row.id
+  await fetchFires(`/api/agendas/${row.id}/fires?agendaId=${encodeURIComponent(row.agendaId)}`)
 }
 
-defineExpose({ openFor, openForItem })
+defineExpose({ openForItem })
 </script>
 
 <template>
@@ -71,7 +56,6 @@ defineExpose({ openFor, openForItem })
       <li v-for="fire in fires" :key="fire.id" class="fires-row">
         <div class="fires-head">
           <span class="fires-time">{{ formatTime(fire.firedAt) }}</span>
-          <SBadge v-if="showTriggerId" variant="neutral" size="small">#{{ fire.triggerId }}</SBadge>
           <SBadge :variant="fire.delivered ? 'success' : 'error'" size="small">
             {{ fire.delivered ? t('agenda.fires_delivered') : t('agenda.fires_failed') }}
           </SBadge>

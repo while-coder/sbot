@@ -138,7 +138,7 @@ docker compose pull && docker compose up -d   # upgrade to latest image
 - **Agent modes** — Single for direct execution and ReAct for recursive task delegation
 - **Conversation compaction** — Automatic conversation summarization when token usage exceeds threshold, preserving continuity while reducing consumption
 - **Memory** — A background model distills durable knowledge after conversations idle, and relevant memories are supplied as context
-- **Agenda** — Conversation-driven reminders, schedules, and routines with absolute / interval / cron triggers; optionally synced from the conversation after every turn and delivered to any session or channel
+- **Agenda** — Scheduled reminders and AI tasks, each with a single schedule (one-time, interval, or cron) and its own run history. Conversations can optionally create or update scheduled tasks.
 - **MCP tools** — Standard MCP protocol (stdio/SSE), connect to any MCP tool ecosystem; per-agent and global servers with auto-restart
 - **Multiple channels** — Web UI, Lark/Feishu, Slack, WeCom, WeChat, DingTalk, QQ (official bot), Tencent Yuanbao, OneBot (v11 reverse WebSocket), XiaoAI, REST API, WebSocket
 - **Command execution** — `exec_command` runs shell commands and scripts with optional startup input. Use `write_stdin` to read more output or stop a running command.

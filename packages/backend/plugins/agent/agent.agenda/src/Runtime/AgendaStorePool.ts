@@ -1,13 +1,7 @@
 import { AgendaStore } from "../Storage/AgendaStore";
-import type { AgendaRecord, AgendaTrigger } from "../types";
+import type { AgendaItem } from "../types";
 
-/**
- * 维护 agendaId → AgendaStore 的映射。
- * 每个 store 绑定一个 agenda 模板的 db 文件；跨模板的聚合在这一层完成。
- *
- * 注：旧版按 profileId 反推 store（itemId/triggerId 编进 profileId）的设计已废弃，
- * 调用方现在持有 agendaId，直接 get(agendaId) 即可。
- */
+/** 按 Agenda 模板管理存储，并聚合跨模板的任务列表。 */
 export class AgendaStorePool {
     private cache = new Map<string, AgendaStore>();
 
@@ -37,19 +31,13 @@ export class AgendaStorePool {
         return this.resolveAgendaIds();
     }
 
-    async listEnabledTriggersAcross(agendaIds: string[]): Promise<AgendaTrigger[]> {
-        const all: AgendaTrigger[] = [];
-        for (const id of agendaIds) all.push(...await this.get(id).listEnabledTriggers());
-        return all.sort((a, b) => a.id - b.id);
-    }
-
-    async listItemsAcross(agendaIds: string[]): Promise<Array<{ agendaId: string; record: AgendaRecord }>> {
-        const all: Array<{ agendaId: string; record: AgendaRecord }> = [];
+    async listItemsAcross(agendaIds: string[]): Promise<Array<{ agendaId: string; record: AgendaItem }>> {
+        const all: Array<{ agendaId: string; record: AgendaItem }> = [];
         for (const id of agendaIds) {
             const records = await this.get(id).listItems();
             for (const record of records) all.push({ agendaId: id, record });
         }
-        return all.sort((a, b) => a.agendaId.localeCompare(b.agendaId) || a.record.item.id - b.record.item.id);
+        return all.sort((a, b) => a.agendaId.localeCompare(b.agendaId) || a.record.id - b.record.id);
     }
 
     disposeAll(): void {

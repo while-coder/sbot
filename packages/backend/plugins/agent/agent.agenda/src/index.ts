@@ -15,11 +15,8 @@ export {
     type AgendaServiceConfig,
     type AgendaServiceConfigResolver,
 } from "./Service/AgendaServicePool";
-export {
-    IAgendaStore,
-    type AgendaPendingJobStatus,
-    type PendingAgendaJobRow,
-} from "./Storage/IAgendaStore";
+export { IAgendaStore } from "./Storage/IAgendaStore";
+export type { AgendaPendingJobStatus, PendingAgendaJobRow } from "./Storage/AgendaSyncQueue";
 export { AgendaStore } from "./Storage/AgendaStore";
 export { IAgendaTriggerEngine } from "./TriggerEngine/IAgendaTriggerEngine";
 export {

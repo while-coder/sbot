@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { marked } from 'marked'
-import { SBadge, SButton, SEntityList, SFormItem, SModal, SSelect, STextarea } from '@qingfeng346/ui-kit'
+import { SBadge, SButton, SEntityList, SFormItem, SInput, SModal, SSelect } from '@qingfeng346/ui-kit'
 import AgendaTriggerFields from '@/components/AgendaTriggerFields.vue'
 import {
   firstNextFire,
@@ -12,10 +11,11 @@ import {
   type AgendaRow,
   type AgendaStatus,
   type AgendaStatusFilter,
-  type AgendaTrigger,
+  type AgendaSchedule,
 } from '@/composables/useAgendas'
 import {
   draftToSpec,
+  draftToPatch,
   emptyDraft,
   localInputToIso,
   triggerToDraft,
@@ -29,7 +29,9 @@ const props = withDefaults(defineProps<{
   pendingCount: number
   dueCount: number
   cancelledCount: number
-  triggerCount: number
+  activeCount: number
+  agendaId: string
+  save: (id: number | undefined, fields: Record<string, unknown>) => Promise<void>
   statusFilter: AgendaStatusFilter
   showProfile?: boolean
   compact?: boolean
@@ -41,19 +43,8 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   (e: 'update:statusFilter', value: AgendaStatusFilter): void
   (e: 'refresh'): void
-  (e: 'complete', row: AgendaRow): void
-  (e: 'cancel', row: AgendaRow): void
-  (e: 'reopen', row: AgendaRow): void
-  (e: 'remove', row: AgendaRow): void
-  (e: 'update', payload: { row: AgendaRow; patch: Record<string, unknown> }): void
-  (e: 'fire-trigger', payload: { row: AgendaRow; trigger: AgendaTrigger }): void
-  (e: 'view-fires', payload: { row: AgendaRow; trigger: AgendaTrigger }): void
-  (e: 'view-item-fires', payload: { row: AgendaRow }): void
-  (e: 'cancel-trigger', payload: { row: AgendaRow; trigger: AgendaTrigger }): void
-  (e: 'reopen-trigger', payload: { row: AgendaRow; trigger: AgendaTrigger }): void
-  (e: 'remove-trigger', payload: { row: AgendaRow; trigger: AgendaTrigger }): void
-  (e: 'add-trigger', payload: { row: AgendaRow }): void
-  (e: 'update-trigger', payload: { row: AgendaRow; trigger: AgendaTrigger; spec: Record<string, unknown> }): void
+  (e: 'action', row: AgendaRow, action: 'complete' | 'cancel' | 'pause' | 'resume' | 'remove' | 'fire'): void
+  (e: 'view-fires', row: AgendaRow): void
 }>()
 
 const { t } = useI18n()
@@ -90,91 +81,67 @@ function statusVariant(s: AgendaStatus): 'success' | 'warning' | 'error' | 'neut
 function priorityLabel(p: AgendaPriority): string { return t(`agenda.priority_${p}`) }
 function statusLabel(s: AgendaStatus): string { return t(`agenda.status_${s}`) }
 function sourceLabel(s: AgendaItem['source']): string { return t(`agenda.source_${s}`) }
-function triggerKindLabel(trigger: AgendaTrigger): string { return t(`agenda.trigger_${trigger.kind}`) }
-function triggerActionLabel(trigger: AgendaTrigger): string { return t(`agenda.action_${trigger.action}`) }
+function triggerKindLabel(trigger: AgendaSchedule): string { return t(`agenda.trigger_${trigger.kind}`) }
+function triggerActionLabel(trigger: AgendaSchedule): string { return t(`agenda.action_${trigger.action}`) }
 
 function formatTime(ts: number | null | undefined): string {
   if (!ts) return t('agenda.no_time')
   return new Date(ts).toLocaleString()
 }
 
-function renderMessage(msg: string): string {
-  return marked.parse(msg, { async: false }) as string
-}
-
-interface EditForm {
-  content: string
-  priority: AgendaPriority
-  dueAt: string
-}
-
 const showEdit = ref(false)
 const editingRow = ref<AgendaRow | null>(null)
-const editForm = reactive<EditForm>({
-  content: '',
-  priority: 'normal',
-  dueAt: '',
-})
+const saving = ref(false)
+const formError = ref('')
+const editForm = reactive({ content: '', priority: 'normal' as AgendaPriority, dueAt: '' })
+const draft = reactive<TriggerDraft>(emptyDraft())
+const scheduleSpec = computed(() => draftToSpec(draft))
 
-function openEdit(row: AgendaRow): void {
-  editingRow.value = row
-  editForm.content = row.item.content
-  editForm.priority = row.item.priority
-  editForm.dueAt = row.item.dueAt ? tsToLocalInput(row.item.dueAt) : ''
+function openEdit(row?: AgendaRow): void {
+  editingRow.value = row ?? null
+  editForm.content = row?.content ?? ''
+  editForm.priority = row?.priority ?? 'normal'
+  editForm.dueAt = row?.dueAt ? tsToLocalInput(row.dueAt) : ''
+  Object.assign(draft, row ? triggerToDraft(row.schedule) : emptyDraft())
+  formError.value = ''
   showEdit.value = true
 }
 
-function clearDueAt(): void { editForm.dueAt = '' }
-
-function submitEdit(): void {
+async function submitEdit(): Promise<void> {
   const row = editingRow.value
-  if (!row) return
   const content = editForm.content.trim()
-  if (!content) return
-  const patch: Record<string, unknown> = {
-    content,
-    priority: editForm.priority,
-    dueAt: editForm.dueAt ? localInputToIso(editForm.dueAt) : null,
+  if (!content || !scheduleSpec.value || saving.value) return
+  const dueAt = localInputToIso(editForm.dueAt)
+  if (editForm.dueAt && !dueAt) {
+    formError.value = t('agenda.invalid_due_at')
+    return
   }
-  emit('update', { row, patch })
-  showEdit.value = false
-  editingRow.value = null
+  const schedule = row ? draftToPatch(triggerToDraft(row.schedule), draft) : scheduleSpec.value
+  const fields: Record<string, unknown> = { content, priority: editForm.priority }
+  if (schedule && Object.keys(schedule).length > 0) fields.schedule = schedule
+  const previousDueAt = row?.dueAt ? tsToLocalInput(row.dueAt) : ''
+  if (editForm.dueAt !== previousDueAt) fields.dueAt = dueAt
+  formError.value = ''
+  saving.value = true
+  try {
+    await props.save(row?.id, fields)
+    showEdit.value = false
+  } catch (error) {
+    formError.value = (error as Error).message
+  } finally {
+    saving.value = false
+  }
 }
 
-// ── 触发器编辑：复用 AgendaTriggerFields，保存时整体覆盖该条 trigger 的 spec ──
-const showTriggerEdit = ref(false)
-const editingTriggerRow = ref<AgendaRow | null>(null)
-const editingTrigger = ref<AgendaTrigger | null>(null)
-const triggerDraft = reactive<TriggerDraft>(emptyDraft())
-const triggerEditSpec = computed<Record<string, unknown> | null>(() => draftToSpec(triggerDraft))
-const triggerEditInvalid = computed(() => triggerEditSpec.value == null)
+function rowKeyFn(row: AgendaRow): string { return `${row.agendaId}:${row.id}` }
 
-function openTriggerEdit(row: AgendaRow, trigger: AgendaTrigger): void {
-  editingTriggerRow.value = row
-  editingTrigger.value = trigger
-  Object.assign(triggerDraft, triggerToDraft(trigger))
-  showTriggerEdit.value = true
-}
-
-function submitTriggerEdit(): void {
-  const row = editingTriggerRow.value
-  const trigger = editingTrigger.value
-  if (!row || !trigger) return
-  const spec = triggerEditSpec.value
-  if (!spec) return
-  emit('update-trigger', { row, trigger, spec })
-  showTriggerEdit.value = false
-  editingTriggerRow.value = null
-  editingTrigger.value = null
-}
-
-function rowKeyFn(row: AgendaRow): number { return row.item.id }
-function activeTriggers(row: AgendaRow): number { return row.triggers.filter(t => t.enabled).length }
-function sortedTriggers(triggers: AgendaTrigger[]): AgendaTrigger[] {
-  return [...triggers].sort((a, b) => {
-    if (a.enabled !== b.enabled) return a.enabled ? -1 : 1
-    return b.createdAt - a.createdAt
-  })
+function scheduleExpression(schedule: AgendaSchedule): string {
+  if (schedule.kind === 'absolute') return formatTime(Date.parse(schedule.expr))
+  if (schedule.kind === 'interval') {
+    const { amount, unit } = triggerToDraft(schedule)
+    return `${amount} ${t(`agenda.unit_${unit}`)}`
+  }
+  return schedule.expr
 }
 </script>
 
@@ -208,8 +175,8 @@ function sortedTriggers(triggers: AgendaTrigger[]): AgendaTrigger[] {
         <span class="agenda-stat__value">{{ profileCount }}</span>
       </div>
       <div class="agenda-stat">
-        <span class="agenda-stat__label">{{ t('agenda.active_triggers') }}</span>
-        <span class="agenda-stat__value">{{ triggerCount }}</span>
+        <span class="agenda-stat__label">{{ t('agenda.active_tasks') }}</span>
+        <span class="agenda-stat__value">{{ activeCount }}</span>
       </div>
     </section>
 
@@ -217,6 +184,7 @@ function sortedTriggers(triggers: AgendaTrigger[]): AgendaTrigger[] {
       <div class="agenda-filters">
         <SSelect :value="statusFilter" size="small" class="agenda-status-select" :options="statusFilterOptions" @update:value="v => emit('update:statusFilter', v as AgendaStatusFilter)" />
         <SButton type="outline" size="small" :loading="loading" @click="emit('refresh')">{{ t('common.refresh') }}</SButton>
+        <SButton v-if="agendaId" type="primary" size="small" @click="openEdit()">{{ t('agenda.create_task') }}</SButton>
       </div>
     </section>
 
@@ -229,13 +197,14 @@ function sortedTriggers(triggers: AgendaTrigger[]): AgendaTrigger[] {
       :empty-text="t('agenda.empty')"
     >
       <template #title="{ item: row }">
-        <span class="agenda-row__id">#{{ row.item.id }}</span>
+        <span class="agenda-row__id">#{{ row.id }}</span>
         <span
           class="agenda-row__content"
-          :class="{ 'agenda-row__content--done': row.item.status !== 'pending' }"
-        >{{ row.item.content }}</span>
-        <SBadge :variant="statusVariant(row.item.status)" size="small">{{ statusLabel(row.item.status) }}</SBadge>
-        <SBadge v-if="row.item.priority !== 'normal'" :variant="priorityVariant(row.item.priority)" size="small">{{ priorityLabel(row.item.priority) }}</SBadge>
+          :class="{ 'agenda-row__content--done': row.status !== 'pending' }"
+        >{{ row.content }}</span>
+        <SBadge v-if="row.status === 'pending' && !row.schedule.enabled" variant="neutral" size="small">{{ t('agenda.paused') }}</SBadge>
+        <SBadge v-else :variant="statusVariant(row.status)" size="small">{{ statusLabel(row.status) }}</SBadge>
+        <SBadge v-if="row.priority !== 'normal'" :variant="priorityVariant(row.priority)" size="small">{{ priorityLabel(row.priority) }}</SBadge>
         <SBadge v-if="isOverdue(row)" variant="error" size="small">{{ t('agenda.overdue') }}</SBadge>
       </template>
 
@@ -243,27 +212,23 @@ function sortedTriggers(triggers: AgendaTrigger[]): AgendaTrigger[] {
         <span v-if="firstNextFire(row)" class="agenda-row__next" :title="t('agenda.next_fire_col')">
           ⏰ {{ formatTime(firstNextFire(row)) }}
         </span>
-        <span v-else-if="row.item.dueAt" class="agenda-row__next" :class="{ 'agenda-row__next--overdue': isOverdue(row) }" :title="t('agenda.due_col')">
-          ⏳ {{ formatTime(row.item.dueAt) }}
+        <span v-else-if="row.dueAt" class="agenda-row__next" :class="{ 'agenda-row__next--overdue': isOverdue(row) }" :title="t('agenda.due_col')">
+          ⏳ {{ formatTime(row.dueAt) }}
         </span>
       </template>
 
       <template #ops="{ item: row }">
-        <SButton v-if="row.item.status === 'pending'" type="primary" size="small" @click="emit('complete', row)">{{ t('agenda.complete') }}</SButton>
-        <SButton v-if="row.item.status === 'pending'" type="outline" size="small" @click="openEdit(row)">{{ t('agenda.edit') }}</SButton>
-        <SButton v-if="row.item.status === 'pending'" type="outline" size="small" @click="emit('cancel', row)">{{ t('agenda.cancel') }}</SButton>
-        <SButton v-if="row.item.status !== 'pending'" type="primary" size="small" @click="emit('reopen', row)">{{ t('agenda.reopen') }}</SButton>
-        <SButton type="error" size="small" @click="emit('remove', row)">{{ t('common.delete') }}</SButton>
+        <SButton type="outline" size="small" @click="openEdit(row)">{{ t('agenda.edit') }}</SButton>
+        <SButton v-if="row.status === 'pending' && row.schedule.enabled" type="outline" size="small" @click="emit('action', row, 'pause')">{{ t('agenda.pause') }}</SButton>
+        <SButton v-else type="outline" size="small" @click="emit('action', row, 'resume')">{{ t('agenda.resume') }}</SButton>
+        <SButton v-if="row.status === 'pending'" type="outline" size="small" @click="emit('action', row, 'cancel')">{{ t('agenda.cancel') }}</SButton>
       </template>
 
       <template #meta="{ item: row }">
         <span v-if="showProfile" class="agenda-meta-chip mono">{{ t('agenda.profile_col') }}: {{ row.agendaId.slice(0, 8) }}</span>
-        <span class="agenda-meta-chip">{{ t('agenda.source_col') }}: {{ sourceLabel(row.item.source) }}</span>
-        <span v-if="row.triggers.length" class="agenda-meta-chip blue">
-          {{ t('agenda.triggers_col') }}: {{ activeTriggers(row) }}/{{ row.triggers.length }}
-        </span>
-        <span v-if="row.item.dueAt" class="agenda-meta-chip" :class="{ overdue: isOverdue(row) }">
-          {{ t('agenda.due_col') }}: {{ formatTime(row.item.dueAt) }}
+        <span class="agenda-meta-chip">{{ t('agenda.source_col') }}: {{ sourceLabel(row.source) }}</span>
+        <span v-if="row.dueAt" class="agenda-meta-chip" :class="{ overdue: isOverdue(row) }">
+          {{ t('agenda.due_col') }}: {{ formatTime(row.dueAt) }}
         </span>
       </template>
 
@@ -272,15 +237,15 @@ function sortedTriggers(triggers: AgendaTrigger[]): AgendaTrigger[] {
           <dl class="agenda-detail-grid">
             <div>
               <dt>{{ t('agenda.created_at') }}</dt>
-              <dd>{{ formatTime(row.item.createdAt) }}</dd>
+              <dd>{{ formatTime(row.createdAt) }}</dd>
             </div>
             <div>
               <dt>{{ t('agenda.updated_at') }}</dt>
-              <dd>{{ formatTime(row.item.updatedAt) }}</dd>
+              <dd>{{ formatTime(row.updatedAt) }}</dd>
             </div>
-            <div v-if="row.item.doneAt">
+            <div v-if="row.doneAt">
               <dt>{{ t('agenda.done_at') }}</dt>
-              <dd>{{ formatTime(row.item.doneAt) }}</dd>
+              <dd>{{ formatTime(row.doneAt) }}</dd>
             </div>
             <div v-if="showProfile">
               <dt>{{ t('agenda.profile_col') }}</dt>
@@ -290,136 +255,59 @@ function sortedTriggers(triggers: AgendaTrigger[]): AgendaTrigger[] {
 
           <section class="agenda-sub-section">
             <div class="agenda-sub-title">
-              <h4>{{ t('agenda.trigger_details') }}</h4>
-              <SBadge variant="success" size="small">{{ activeTriggers(row) }} / {{ row.triggers.length }}</SBadge>
-              <SButton
-                v-if="row.item.status === 'pending'"
-                type="outline"
-                size="small"
-                class="agenda-sub-add"
-                @click="emit('add-trigger', { row })"
-              >+ {{ t('agenda.edit_add_trigger') }}</SButton>
-              <SButton
-                v-if="row.triggers.length"
-                type="outline"
-                size="small"
-                :title="t('agenda.view_item_fires_hint')"
-                @click="emit('view-item-fires', { row })"
-              >📜 {{ t('agenda.view_item_fires') }}</SButton>
+              <h4>{{ t('agenda.schedule_details') }}</h4>
+              <SBadge :variant="row.schedule.enabled ? 'success' : 'neutral'" size="small">{{ triggerKindLabel(row.schedule) }}</SBadge>
+              <SBadge variant="info" size="small">{{ triggerActionLabel(row.schedule) }}</SBadge>
+              <code class="agenda-trigger-expr">{{ scheduleExpression(row.schedule) }}</code>
             </div>
-            <p v-if="row.triggers.length > activeTriggers(row)" class="agenda-sub-hint">{{ t('agenda.trigger_disabled_hint') }}</p>
-            <div v-if="row.triggers.length === 0" class="agenda-sub-empty">{{ t('agenda.no_trigger') }}</div>
-            <ul v-else class="agenda-trigger-list">
-              <li
-                v-for="trigger in sortedTriggers(row.triggers)"
-                :key="trigger.id"
-                class="agenda-trigger-row"
-                :class="{ 'agenda-trigger-row--disabled': !trigger.enabled }"
-              >
-                <div class="agenda-trigger-main">
-                  <SBadge :variant="trigger.enabled ? 'success' : 'neutral'" size="small">{{ triggerKindLabel(trigger) }}</SBadge>
-                  <SBadge v-if="trigger.enabled" variant="info" size="small">{{ triggerActionLabel(trigger) }}</SBadge>
-                  <SBadge v-if="!trigger.enabled" variant="neutral" size="small">{{ t('agenda.trigger_disabled') }}</SBadge>
-                  <code class="agenda-trigger-expr">{{ trigger.expr }}</code>
-                  <div class="agenda-trigger-ops">
-                    <SButton
-                      v-if="row.item.status === 'pending' && !trigger.enabled"
-                      type="primary"
-                      size="small"
-                      :title="t('agenda.reopen_trigger_hint')"
-                      @click="emit('reopen-trigger', { row, trigger })"
-                    >↻ {{ t('agenda.reopen_trigger') }}</SButton>
-                    <SButton
-                      type="outline"
-                      size="small"
-                      :title="t('agenda.fire_trigger_hint')"
-                      @click="emit('fire-trigger', { row, trigger })"
-                    >⚡ {{ t('agenda.fire_trigger') }}</SButton>
-                    <SButton
-                      type="outline"
-                      size="small"
-                      :title="t('agenda.view_fires_hint')"
-                      @click="emit('view-fires', { row, trigger })"
-                    >📜 {{ t('agenda.view_fires') }}</SButton>
-                    <SButton
-                      v-if="row.item.status === 'pending' && trigger.enabled"
-                      type="outline"
-                      size="small"
-                      :title="t('agenda.edit_trigger_hint')"
-                      @click="openTriggerEdit(row, trigger)"
-                    >✎ {{ t('agenda.edit') }}</SButton>
-                    <SButton
-                      v-if="trigger.enabled"
-                      type="outline"
-                      size="small"
-                      :title="t('agenda.cancel_trigger_hint')"
-                      @click="emit('cancel-trigger', { row, trigger })"
-                    >⏸ {{ t('agenda.cancel_trigger') }}</SButton>
-                    <SButton
-                      type="error"
-                      size="small"
-                      :title="t('agenda.delete_trigger_hint')"
-                      @click="emit('remove-trigger', { row, trigger })"
-                    >🗑 {{ t('common.delete') }}</SButton>
-                  </div>
-                </div>
-                <dl class="agenda-trigger-grid">
-                  <div>
-                    <dt>{{ t('agenda.trigger_next') }}</dt>
-                    <dd>{{ formatTime(trigger.nextFireAt) }}</dd>
-                  </div>
-                  <div>
-                    <dt>{{ t('agenda.trigger_last') }}</dt>
-                    <dd>{{ formatTime(trigger.lastFiredAt) }}</dd>
-                  </div>
-                  <div>
-                    <dt>{{ t('agenda.trigger_count') }}</dt>
-                    <dd>{{ trigger.fireCount }} / {{ trigger.maxFires || '∞' }}</dd>
-                  </div>
-                  <div v-if="trigger.message" class="agenda-trigger-msg">
-                    <dt>{{ t('agenda.trigger_message') }}</dt>
-                    <dd class="agenda-trigger-md" v-html="renderMessage(trigger.message)" />
-                  </div>
-                </dl>
-              </li>
-            </ul>
+            <dl class="agenda-trigger-grid">
+              <div>
+                <dt>{{ t('agenda.trigger_next') }}</dt>
+                <dd>{{ formatTime(firstNextFire(row)) }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('agenda.trigger_last') }}</dt>
+                <dd>{{ formatTime(row.schedule.lastFiredAt) }}</dd>
+              </div>
+              <div>
+                <dt>{{ t('agenda.trigger_count') }}</dt>
+                <dd>{{ row.schedule.fireCount }} / {{ row.schedule.maxFires || '∞' }}</dd>
+              </div>
+              <div class="agenda-trigger-msg">
+                <dt>{{ t('agenda.trigger_message') }}</dt>
+                <dd class="agenda-task-message">{{ row.schedule.message }}</dd>
+              </div>
+            </dl>
+            <div class="agenda-trigger-ops">
+              <SButton type="outline" size="small" @click="emit('action', row, 'fire')">{{ t('agenda.fire_trigger') }}</SButton>
+              <SButton type="outline" size="small" @click="emit('view-fires', row)">{{ t('agenda.view_fires') }}</SButton>
+              <SButton v-if="row.status === 'pending'" type="outline" size="small" @click="emit('action', row, 'complete')">{{ t('agenda.complete') }}</SButton>
+              <SButton type="error" size="small" @click="emit('action', row, 'remove')">{{ t('common.delete') }}</SButton>
+            </div>
           </section>
         </div>
       </template>
     </SEntityList>
 
-    <SModal v-model:show="showEdit" :title="editingRow ? t('agenda.edit_title', { id: editingRow.item.id }) : ''" width="md">
+    <SModal v-model:show="showEdit" :title="editingRow ? t('agenda.edit_title', { id: editingRow.id }) : t('agenda.create_task')" width="md">
       <SFormItem :label="t('agenda.edit_content') + ' *'">
-        <STextarea v-model:value="editForm.content" :placeholder="t('agenda.edit_content_placeholder')" :rows="3" />
+        <SInput v-model:value="editForm.content" />
       </SFormItem>
       <SFormItem :label="t('agenda.priority_col')">
         <SSelect v-model:value="editForm.priority" :options="priorityOptions" />
       </SFormItem>
+      <AgendaTriggerFields :draft="draft" :agenda-id="editingRow?.agendaId ?? agendaId" />
       <SFormItem :label="t('agenda.edit_due_at')" :hint="t('agenda.edit_due_at_hint')">
         <div class="agenda-edit-due">
-          <input v-model="editForm.dueAt" type="datetime-local" class="agenda-edit-datetime" />
-          <SButton v-if="editForm.dueAt" type="outline" size="small" @click="clearDueAt">{{ t('agenda.edit_clear_due') }}</SButton>
+          <input v-model="editForm.dueAt" type="datetime-local" class="agenda-edit-datetime" :aria-label="t('agenda.edit_due_at')" />
+          <SButton v-if="editForm.dueAt" type="outline" size="small" @click="editForm.dueAt = ''">{{ t('agenda.edit_clear_due') }}</SButton>
         </div>
       </SFormItem>
+      <p v-if="formError" class="agenda-edit-trigger-error" role="alert">{{ formError }}</p>
 
       <template #footer>
-        <SButton type="outline" @click="showEdit = false">{{ t('common.cancel') }}</SButton>
-        <SButton type="primary" :disabled="!editForm.content.trim()" @click="submitEdit">{{ t('common.save') }}</SButton>
-      </template>
-    </SModal>
-
-    <SModal
-      v-model:show="showTriggerEdit"
-      :title="t('agenda.trigger_edit_title_edit', { id: editingTrigger?.id ?? '' })"
-      width="md"
-    >
-      <p class="agenda-edit-trigger-hint">{{ t('agenda.trigger_edit_hint') }}</p>
-      <AgendaTriggerFields :draft="triggerDraft" :agenda-id="editingTriggerRow?.agendaId" />
-      <p v-if="triggerEditInvalid" class="agenda-edit-trigger-error">{{ t('agenda.trigger_edit_invalid') }}</p>
-
-      <template #footer>
-        <SButton type="outline" @click="showTriggerEdit = false">{{ t('common.cancel') }}</SButton>
-        <SButton type="primary" :disabled="triggerEditInvalid" @click="submitTriggerEdit">{{ t('common.save') }}</SButton>
+        <SButton type="outline" :disabled="saving" @click="showEdit = false">{{ t('common.cancel') }}</SButton>
+        <SButton type="primary" :loading="saving" :disabled="!editForm.content.trim() || !scheduleSpec" @click="submitEdit">{{ t('common.save') }}</SButton>
       </template>
     </SModal>
   </div>
@@ -490,29 +378,11 @@ function sortedTriggers(triggers: AgendaTrigger[]): AgendaTrigger[] {
   flex-wrap: wrap;
   margin-bottom: var(--sui-sp-4);
 }
-.agenda-viewbar,
 .agenda-filters {
   display: flex;
   gap: var(--sui-sp-2);
   align-items: center;
   flex-wrap: wrap;
-}
-.agenda-view-tab {
-  border: 1px solid var(--sui-border);
-  background: var(--sui-bg);
-  color: var(--sui-fg-secondary);
-  border-radius: var(--sui-radius-md);
-  padding: var(--sui-sp-2) var(--sui-sp-4);
-  font-size: var(--sui-fs-sm);
-  cursor: pointer;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
-}
-.agenda-view-tab:hover { background: var(--sui-bg-hover); }
-.agenda-view-tab--active {
-  border-color: var(--sui-primary);
-  background: var(--sui-info-soft);
-  color: var(--sui-on-info-soft);
-  font-weight: 600;
 }
 .agenda-status-select { width: 150px; }
 
@@ -556,18 +426,6 @@ function sortedTriggers(triggers: AgendaTrigger[]): AgendaTrigger[] {
   text-overflow: ellipsis;
 }
 .agenda-meta-chip.mono { font-family: var(--sui-font-mono); }
-.agenda-meta-chip.blue {
-  background: var(--sui-info-soft);
-  color: var(--sui-on-info-soft);
-}
-.agenda-meta-chip.orange {
-  background: var(--sui-warning-soft);
-  color: var(--sui-on-warning-soft);
-}
-.agenda-meta-chip.green {
-  background: var(--sui-success-soft);
-  color: var(--sui-on-success-soft);
-}
 .agenda-meta-chip.overdue {
   background: var(--sui-error-soft);
   color: var(--sui-on-error-soft);
@@ -609,6 +467,7 @@ function sortedTriggers(triggers: AgendaTrigger[]): AgendaTrigger[] {
 }
 .agenda-sub-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sui-sp-2);
   margin-bottom: var(--sui-sp-3);
@@ -617,42 +476,6 @@ function sortedTriggers(triggers: AgendaTrigger[]): AgendaTrigger[] {
   margin: 0;
   color: var(--sui-fg);
   font-size: var(--sui-fs-md);
-}
-.agenda-sub-empty {
-  color: var(--sui-fg-muted);
-  font-size: var(--sui-fs-sm);
-  padding: var(--sui-sp-3) 0;
-}
-
-.agenda-trigger-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sui-sp-2);
-}
-.agenda-trigger-row {
-  border: 1px solid var(--sui-border);
-  border-radius: var(--sui-radius-sm);
-  padding: var(--sui-sp-2) var(--sui-sp-3);
-  background: var(--sui-bg-soft);
-}
-.agenda-trigger-row--disabled {
-  opacity: 0.55;
-  background: var(--sui-bg-subtle);
-  border-style: dashed;
-}
-.agenda-trigger-row--disabled .agenda-trigger-expr,
-.agenda-trigger-row--disabled .agenda-trigger-grid dd {
-  text-decoration: line-through;
-  text-decoration-color: var(--sui-fg-muted);
-}
-.agenda-trigger-main {
-  display: flex;
-  align-items: center;
-  gap: var(--sui-sp-2);
-  flex-wrap: wrap;
 }
 .agenda-trigger-expr {
   font-family: var(--sui-font-mono);
@@ -664,7 +487,7 @@ function sortedTriggers(triggers: AgendaTrigger[]): AgendaTrigger[] {
   overflow-wrap: anywhere;
 }
 .agenda-trigger-ops {
-  margin-left: auto;
+  margin-top: var(--sui-sp-3);
   display: flex;
   align-items: center;
   gap: var(--sui-sp-2);
@@ -690,80 +513,6 @@ function sortedTriggers(triggers: AgendaTrigger[]): AgendaTrigger[] {
 }
 .agenda-trigger-msg { grid-column: 1 / -1; }
 
-/* ── Trigger 消息的 Markdown 渲染（紧凑版） ── */
-.agenda-trigger-md {
-  border: 1px solid var(--sui-border);
-  border-radius: var(--sui-radius-sm);
-  background: var(--sui-bg);
-  padding: var(--sui-sp-2) var(--sui-sp-3);
-  line-height: 1.6;
-}
-.agenda-trigger-md :deep(> *:first-child) { margin-top: 0; }
-.agenda-trigger-md :deep(> *:last-child) { margin-bottom: 0; }
-.agenda-trigger-md :deep(p) { margin: 0 0 var(--sui-sp-2); }
-.agenda-trigger-md :deep(h1),
-.agenda-trigger-md :deep(h2),
-.agenda-trigger-md :deep(h3),
-.agenda-trigger-md :deep(h4) {
-  margin: var(--sui-sp-2) 0 var(--sui-sp-1);
-  font-size: var(--sui-fs-sm);
-  font-weight: 700;
-  color: var(--sui-fg);
-}
-.agenda-trigger-md :deep(ul),
-.agenda-trigger-md :deep(ol) {
-  margin: 0 0 var(--sui-sp-2);
-  padding-left: 20px;
-}
-.agenda-trigger-md :deep(li) { margin-bottom: 2px; }
-.agenda-trigger-md :deep(code) {
-  font-family: var(--sui-font-mono);
-  font-size: var(--sui-fs-xs);
-  background: var(--sui-bg-hover);
-  padding: 1px 5px;
-  border-radius: var(--sui-radius-sm);
-  color: var(--sui-fg);
-}
-.agenda-trigger-md :deep(pre) {
-  background: var(--sui-bg-hover);
-  border: 1px solid var(--sui-border);
-  border-radius: var(--sui-radius-sm);
-  padding: var(--sui-sp-2) var(--sui-sp-3);
-  overflow-x: auto;
-  margin: var(--sui-sp-1) 0 var(--sui-sp-2);
-}
-.agenda-trigger-md :deep(pre code) {
-  background: none;
-  padding: 0;
-}
-.agenda-trigger-md :deep(a) {
-  color: var(--sui-info-link);
-  text-decoration: none;
-}
-.agenda-trigger-md :deep(a:hover) { text-decoration: underline; }
-.agenda-trigger-md :deep(blockquote) {
-  border-left: 3px solid var(--sui-border-strong);
-  margin: var(--sui-sp-1) 0 var(--sui-sp-2);
-  padding: 2px 10px;
-  color: var(--sui-fg-muted);
-}
-.agenda-trigger-md :deep(hr) {
-  border: none;
-  border-top: 1px solid var(--sui-border);
-  margin: var(--sui-sp-2) 0;
-}
-.agenda-trigger-row--disabled .agenda-trigger-grid dd.agenda-trigger-md,
-.agenda-trigger-row--disabled .agenda-trigger-grid dd.agenda-trigger-md :deep(*) {
-  text-decoration: none;
-}
-
-.agenda-sub-hint {
-  margin: 0 0 var(--sui-sp-2);
-  color: var(--sui-fg-muted);
-  font-size: var(--sui-fs-xs);
-  line-height: 1.5;
-}
-
 .agenda-edit-due {
   display: flex;
   gap: var(--sui-sp-2);
@@ -785,72 +534,6 @@ function sortedTriggers(triggers: AgendaTrigger[]): AgendaTrigger[] {
 .agenda-edit-datetime:focus {
   border-color: var(--sui-primary);
 }
-.agenda-edit-section-title {
-  display: flex;
-  align-items: center;
-  gap: var(--sui-sp-2);
-  margin-top: var(--sui-sp-3);
-  margin-bottom: var(--sui-sp-2);
-  color: var(--sui-fg-muted);
-  font-size: var(--sui-fs-sm);
-  font-weight: 600;
-}
-.agenda-edit-no-trigger {
-  margin: var(--sui-sp-3) 0 0;
-  color: var(--sui-fg-muted);
-  font-size: var(--sui-fs-sm);
-}
-.agenda-edit-trigger-hint {
-  margin: 0 0 var(--sui-sp-2);
-  color: var(--sui-fg-muted);
-  font-size: var(--sui-fs-xs);
-  line-height: 1.5;
-}
-.agenda-edit-trigger-hint.warning { color: var(--sui-warning); }
-
-.agenda-edit-trigger-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sui-sp-3);
-}
-.agenda-edit-trigger-card {
-  border: 1px solid var(--sui-border);
-  border-radius: var(--sui-radius-md);
-  padding: var(--sui-sp-3) var(--sui-sp-4);
-  background: var(--sui-bg-soft);
-}
-.agenda-edit-trigger-head {
-  display: flex;
-  align-items: center;
-  gap: var(--sui-sp-2);
-  margin-bottom: var(--sui-sp-2);
-}
-.agenda-edit-trigger-label {
-  font-family: var(--sui-font-mono);
-  font-size: var(--sui-fs-sm);
-  color: var(--sui-fg-muted);
-}
-.agenda-edit-trigger-kind { width: 140px; }
-.agenda-edit-trigger-fields {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sui-sp-1);
-  margin-bottom: var(--sui-sp-2);
-}
-.agenda-edit-trigger-every {
-  display: flex;
-  gap: var(--sui-sp-2);
-  align-items: center;
-}
-.agenda-edit-trigger-amount { width: 90px; }
-
-.agenda-edit-trigger-actions {
-  display: flex;
-  margin-top: var(--sui-sp-2);
-}
 .agenda-edit-trigger-error {
   margin: var(--sui-sp-2) 0 0;
   color: var(--sui-error);
@@ -865,4 +548,5 @@ function sortedTriggers(triggers: AgendaTrigger[]): AgendaTrigger[] {
   .agenda-board--compact .agenda-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .agenda-meta-chip { max-width: 100%; }
 }
+.agenda-task-message { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

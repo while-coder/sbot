@@ -1,4 +1,4 @@
-import type { AgendaTrigger, AgendaTriggerAction, AgendaTriggerKind } from '@/composables/useAgendas'
+import type { AgendaSchedule, AgendaTriggerAction, AgendaTriggerKind } from '@/composables/useAgendas'
 
 export type TriggerUnit = 'minute' | 'hour' | 'day' | 'week'
 
@@ -68,7 +68,7 @@ export function emptyDraft(): TriggerDraft {
   }
 }
 
-export function triggerToDraft(trigger: AgendaTrigger): TriggerDraft {
+export function triggerToDraft(trigger: AgendaSchedule): TriggerDraft {
   const base: TriggerDraft = {
     kind: trigger.kind,
     at: '',
@@ -97,7 +97,6 @@ export function triggerToDraft(trigger: AgendaTrigger): TriggerDraft {
 }
 
 export function draftToSpec(d: TriggerDraft): Record<string, unknown> | null {
-  // message 必填：与后端 trigger 端点的校验对齐（留空会被后端 400 拒绝，且不再回退到 item.content）。
   const message = d.message.trim()
   if (!message) return null
   const base: Record<string, unknown> = {
@@ -117,20 +116,35 @@ export function draftToSpec(d: TriggerDraft): Record<string, unknown> | null {
   if (startIso) base.startAt = startIso
   const count = d.count.trim() ? Number(d.count) : null
   if (count != null) {
-    if (!Number.isFinite(count) || count <= 0) return null
+    if (!Number.isSafeInteger(count) || count <= 0) return null
     base.count = Math.floor(count)
   }
   if (d.kind === 'interval') {
     const amount = Number(d.amount)
-    if (!Number.isFinite(amount) || amount <= 0) return null
+    if (!Number.isSafeInteger(amount) || amount <= 0) return null
     base.every = { amount: Math.floor(amount), unit: d.unit }
     return base
   }
   if (d.kind === 'cron') {
     const expr = d.expr.trim()
-    if (!expr) return null
+    if (expr.split(/\s+/).length !== 6) return null
     base.expr = expr
     return base
   }
   return null
+}
+
+
+/** Only send changed fields so updating text or delivery preserves the current cadence. */
+export function draftToPatch(original: TriggerDraft, current: TriggerDraft): Record<string, unknown> | null {
+  const next = draftToSpec(current)
+  if (!next) return null
+  const previous = draftToSpec(original)
+  if (previous && previous.kind === next.kind) {
+    if ('count' in previous && !('count' in next)) next.count = 0
+    return Object.fromEntries(Object.entries(next)
+      .filter(([key, value]) => JSON.stringify(previous[key]) !== JSON.stringify(value)))
+  }
+  if (next.kind !== 'absolute' && !('count' in next)) next.count = 0
+  return next
 }
