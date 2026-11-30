@@ -90,6 +90,7 @@ export type SessionProfileRow = {
   intentThreshold: number | null;
 
   memory: string | null;            // memoryProfiles 中的 UUID，null = 跟随 ChannelConfig
+  agenda: string | null;            // agendaProfiles 中的 UUID，null = 跟随 ChannelConfig
 
   // ── 运行时统计 ──
   inputTokens: number;
@@ -467,6 +468,12 @@ class Database {
           defaultValue: null,
           comment: "memoryProfiles 中的 UUID，null = 跟随 ChannelConfig",
         },
+        agenda: {
+          type: DataTypes.STRING(64),
+          allowNull: true,
+          defaultValue: null,
+          comment: "agendaProfiles 中的 UUID，null = 跟随 ChannelConfig",
+        },
         inputTokens: {
           type: DataTypes.INTEGER,
           allowNull: false,
@@ -655,6 +662,16 @@ class Database {
       await this.message.sync({ alter });
       await this.channelUser.sync({ alter });
       await this.sessionProfile.sync({ alter });
+      const queryInterface = this.sequelize.getQueryInterface();
+      const profileTable = this.sessionProfile.getTableName();
+      const profileColumns = await queryInterface.describeTable(profileTable);
+      if (!profileColumns.agenda) {
+        await queryInterface.addColumn(profileTable, "agenda", {
+          type: DataTypes.STRING(64),
+          allowNull: true,
+          defaultValue: null,
+        });
+      }
       await this.channelSession.sync({ alter });
       await this.usageLogs.sync({ alter });
 

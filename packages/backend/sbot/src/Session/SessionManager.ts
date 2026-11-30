@@ -23,7 +23,9 @@ export interface ChannelRouteArgs extends ChannelMessageArgs {
     channelId: string;
     dbSessionId: number;
     mentionBot?: boolean;
+    headless?: boolean;
     agentTools?: AgentTool[];
+    toolWhitelist?: string[];
     onComplete?: (error?: any) => void;
     onSteeringRejected?: (message: string) => void;
     askSubmission?: AskSubmission;
@@ -86,7 +88,7 @@ class SbotSession extends SessionService {
     }
 
     handleFollowUp(query: MessageContent, args: ChannelRouteArgs): boolean {
-        if (args.channelId !== WEB_CHANNEL_ID || !this.isProcessingQueue) return false;
+        if (args.headless || args.channelId !== WEB_CHANNEL_ID || !this.isProcessingQueue) return false;
         const onRejected = () => args.onSteeringRejected?.('该消息未发送。当前运行无法接收引导，请在运行结束后重发。');
         const active = this.activeSteering;
         if (active?.dbSessionId !== args.dbSessionId || (typeof query === 'string' && query.startsWith('/'))) {
@@ -259,8 +261,8 @@ export class SbotSessionManager extends SessionManager {
         const active = this.getSession(threadId) as SbotSession | undefined;
         if (active?.handleFollowUp(query, args)) return;
 
-        // 命令消息跳过意图过滤和消息合并，直接透传
-        if (typeof query === 'string' && query.trimStart().startsWith('/')) {
+        // 定时触发和命令消息跳过意图过滤和消息合并，直接透传
+        if (args.headless || (typeof query === 'string' && query.trimStart().startsWith('/'))) {
             const session = this.getOrCreate(threadId);
             await session.onReceiveMessage(query, args);
             return;

@@ -53,17 +53,20 @@ export function createProcessAIHandler(): ProcessAIHandler {
         sessionHandler.askTimeoutMs = askTimeout > 0 ? askTimeout * 1000 : 0;
         sessionHandler.askTimeoutMessage = askTimeoutMessage || 'User did not answer within the allotted time';
 
+        const headless: boolean = args?.headless ?? false;
         const extraAgentTools = args?.agentTools;
         let baseTools = await sessionHandler.buildAgentTools(args);
-        const whitelist: string[] | undefined = channel.tools;
-        const askEnabled = sessionHandler.supportsAsk && (whitelist === undefined || whitelist.includes(ASK_TOOL_NAME));
+        const whitelist: string[] | undefined = args?.toolWhitelist ?? channel.tools;
+        const askEnabled = !headless && sessionHandler.supportsAsk && (whitelist === undefined || whitelist.includes(ASK_TOOL_NAME));
         if (whitelist !== undefined && baseTools?.length) {
             const allowedSet = new Set(whitelist);
             baseTools = baseTools.filter(t => allowedSet.has(t.name));
         }
         const agentTools = extraAgentTools?.length ? [...baseTools, ...extraAgentTools] : baseTools;
 
-        const approveTool = buildExecuteTool(sessionHandler.session, agentId, autoApproveAllTools, (tc, signal) => sessionHandler.executeApproval(tc, signal));
+        const approveTool = headless
+            ? async () => ToolApproval.Allow
+            : buildExecuteTool(sessionHandler.session, agentId, autoApproveAllTools, (tc, signal) => sessionHandler.executeApproval(tc, signal));
 
         let usageContext: UsageContext;
         try {
@@ -87,7 +90,8 @@ export function createProcessAIHandler(): ProcessAIHandler {
             await updateUsageStats(usage, dbSessionId, profileId, usageContext);
         };
 
-        const publishMessage = streamVerbose
+        const verbose = streamVerbose && !headless;
+        const publishMessage = verbose
             ? (msg: ChatMessage) => sessionHandler.onChatMessage(msg, args)
             : (msg: ChatMessage) => {
                 if (msg.role === MessageRole.AI && !msg.tool_calls?.length) {
@@ -96,7 +100,7 @@ export function createProcessAIHandler(): ProcessAIHandler {
                 return Promise.resolve();
             };
 
-        const onStreamMessage = streamVerbose
+        const onStreamMessage = verbose
             ? (msg: ChatMessage) => sessionHandler.onStreamMessage(msg, args)
             : undefined;
 
@@ -116,6 +120,7 @@ export function createProcessAIHandler(): ProcessAIHandler {
             const pending = readPendingAsk(await handle.saver.getMessages());
             if (submission && (pending?.id !== submission.id || pending.dbSessionId !== dbSessionId)) return;
             if (pending) {
+                if (headless) throw new Error('The scheduled task could not run while the session was waiting for an answer.');
                 if (pending.dbSessionId !== dbSessionId) {
                     throw new Error("This conversation is waiting for an answer in the original channel.");
                 }
@@ -134,7 +139,7 @@ export function createProcessAIHandler(): ProcessAIHandler {
         }
 
         const resumeFromHistory = submission !== undefined;
-        const steering = channelId === WEB_CHANNEL_ID ? new TurnSteering() : undefined;
+        const steering = !headless && channelId === WEB_CHANNEL_ID ? new TurnSteering() : undefined;
         args.registerSteering?.((input: MessageContent, onRejected: () => void) => steering?.offer({
             prepare: () => saveMessageAttachments(input, directory),
             onPersisted: content => publishHuman(content, true),
@@ -170,6 +175,7 @@ export function createProcessAIHandler(): ProcessAIHandler {
                 disableWorkspaceMcp,
                 agentTools,
                 memoryId: resolved.memory,
+                agendaId: resolved.agenda,
             });
         } finally {
             steering?.close();

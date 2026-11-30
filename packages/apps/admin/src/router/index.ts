@@ -14,6 +14,7 @@ const routes = [
   { path: '/agents', component: () => import('@/views/agents/AgentsView.vue') },
   { path: '/savers', component: () => import('@/views/savers/SaversView.vue') },
   { path: '/memory-profiles', component: () => import('@/views/automation/MemoryProfilesView.vue') },
+  { path: '/agenda-profiles', component: () => import('@/views/automation/AgendaProfilesView.vue') },
   { path: '/mcp', component: () => import('@/views/runtime/McpView.vue') },
   { path: '/skills', component: () => import('@/views/runtime/SkillsView.vue') },
   { path: '/prompts', component: () => import('@/views/runtime/PromptsView.vue') },
