@@ -6,34 +6,13 @@ import { store } from '@/shared/store'
 import { settingsManager } from '@/managers/settingsManager'
 import { modelManager } from '@/managers/modelManager'
 import { toast, confirm } from '@qingfeng346/ui-kit'
-import { AgentMode, ACPSessionMode } from '@/shared/types'
+import { AgentMode } from '@/shared/types'
 import type { AgentConfig, SubAgentRef } from '@/shared/types'
 import { SModal, SButton, SInput, STextarea, SSelect, SFormItem, SFormSection, SHint, SCheckCard, STagInput } from '@qingfeng346/ui-kit'
 
 const { t } = useI18n()
 
 const emit = defineEmits<{ saved: [] }>()
-
-const acpPresets = [
-  { label: 'Claude Code', command: 'npx', args: ['-y', '@agentclientprotocol/claude-agent-acp@latest'], envKeys: ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL'] },
-  { label: 'OpenCode', command: 'opencode', args: ['acp'], envKeys: ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_BASE_URL'] },
-  { label: 'Codex', command: 'npx', args: ['-y', '@agentclientprotocol/codex-acp@latest'], envKeys: ['OPENAI_API_KEY', 'OPENAI_BASE_URL'] },
-  { label: 'Cline', command: 'npx', args: ['-y', 'cline@latest', '--acp'], envKeys: ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY', 'OPENAI_BASE_URL'] },
-  { label: 'Qwen Code', command: 'npx', args: ['-y', 'qwen-agent-acp@latest'], envKeys: ['DASHSCOPE_API_KEY', 'DASHSCOPE_BASE_URL'] },
-]
-
-function applyPreset(idx: number) {
-  if (idx < 0) return
-  const p = acpPresets[idx]
-  form.value.command = p.command
-  form.value.args = [...p.args]
-  const existing = new Set(form.value.env.map(e => e.key))
-  for (const key of p.envKeys) {
-    if (!existing.has(key)) {
-      form.value.env.push({ key, value: '' })
-    }
-  }
-}
 
 const agents      = computed(() => store.settings.agents || {})
 const allTagSuggestions = computed(() => {
@@ -45,6 +24,7 @@ const allTagSuggestions = computed(() => {
   return Array.from(set).sort()
 })
 const modelOptions = modelManager.options
+const isSupportedMode = (type: string) => type === AgentMode.Single || type === AgentMode.ReAct
 const agentOptions  = computed(() =>
   Object.entries(store.settings.agents || {}).map(([id, a]) => ({ id, label: (a as any).name || id, type: (a as any).type || '' }))
 )
@@ -62,12 +42,6 @@ const form = ref({
   systemPrompt: '',
   autoApproveAllTools: false,
   modelCallTimeout: undefined as number | undefined,
-  // acp
-  command: '',
-  args: [] as string[],
-  env: [] as { key: string; value: string }[],
-  sessionMode: ACPSessionMode.Persistent as ACPSessionMode,
-  initTimeout: undefined as number | undefined,
 })
 const tempSubAgents = ref<SubAgentRef[]>([])
 
@@ -85,11 +59,6 @@ function open(id?: string) {
       systemPrompt: a.systemPrompt || '',
       autoApproveAllTools: !!(a as any).autoApproveAllTools,
       modelCallTimeout: (a as any).modelCallTimeout ?? undefined,
-      command: a.command || '',
-      args: Array.isArray(a.args) ? [...a.args] : [],
-      env: a.env ? Object.entries(a.env).map(([key, value]) => ({ key, value })) : [],
-      sessionMode: (a as any).sessionMode || ACPSessionMode.Persistent,
-      initTimeout: (a as any).initTimeout ?? undefined,
     }
     tempSubAgents.value = Array.isArray(a.agents) ? [...a.agents] : []
   } else {
@@ -98,7 +67,7 @@ function open(id?: string) {
     form.value = {
       id: '', name: '', tags: [], type: AgentMode.Single, model: '', compactModel: '',
       systemPrompt: '',
-      autoApproveAllTools: false, modelCallTimeout: undefined, command: '', args: [], env: [], sessionMode: ACPSessionMode.Persistent, initTimeout: undefined,
+      autoApproveAllTools: false, modelCallTimeout: undefined,
     }
   }
   showModal.value = true
@@ -108,47 +77,29 @@ async function save() {
   if (!editingId.value && !form.value.id.trim()) { toast.show('error', 'ID is required'); return }
   if (!form.value.name.trim()) { toast.show('error', t('common.name_required')); return }
   const { type } = form.value
-  if (type === 'generative') { toast.show('error', t('agents.generative_removed')); return }
-  if (type !== AgentMode.ACP && !form.value.model) { toast.show('error', t('agents.error_model')); return }
-  if (type === AgentMode.ACP && !form.value.command.trim()) { toast.show('error', t('agents.error_command')); return }
+  if (!isSupportedMode(type)) { toast.show('error', t('agents.unsupported_mode')); return }
+  if (!form.value.model) { toast.show('error', t('agents.error_model')); return }
   if (type === AgentMode.ReAct && tempSubAgents.value.length === 0) {
     toast.show('error', t('agents.error_sub_agents')); return
   }
   try {
-    const config: AgentConfig = { type }
+    const config: AgentConfig = { type, model: form.value.model }
 
-    if (type !== AgentMode.ACP) config.model = form.value.model
-    if (type !== AgentMode.ACP && form.value.systemPrompt) config.systemPrompt = form.value.systemPrompt
+    if (form.value.systemPrompt) config.systemPrompt = form.value.systemPrompt
     if (form.value.autoApproveAllTools) (config as any).autoApproveAllTools = true
 
-    if (type === AgentMode.Single || type === AgentMode.ReAct) {
-      if (form.value.compactModel) (config as any).compactModel = form.value.compactModel
-      if (form.value.modelCallTimeout != null && form.value.modelCallTimeout > 0) config.modelCallTimeout = form.value.modelCallTimeout
-    }
+    if (form.value.compactModel) (config as any).compactModel = form.value.compactModel
+    if (form.value.modelCallTimeout != null && form.value.modelCallTimeout > 0) config.modelCallTimeout = form.value.modelCallTimeout
     if (type === AgentMode.ReAct) {
       config.agents = tempSubAgents.value
-    }
-    if (type === AgentMode.ACP) {
-      config.command = form.value.command.trim()
-      const filtered = form.value.args.map(s => s.trim()).filter(Boolean)
-      if (filtered.length) config.args = filtered
-      const envEntries = form.value.env.filter(e => e.key.trim())
-      if (envEntries.length) config.env = Object.fromEntries(envEntries.map(e => [e.key.trim(), e.value]))
-      if (form.value.sessionMode !== ACPSessionMode.Persistent) config.sessionMode = form.value.sessionMode
-      if (form.value.initTimeout != null && form.value.initTimeout > 0) config.initTimeout = form.value.initTimeout
     }
     // 后端会整体替换 agent.json，自动带回本表单未管理的字段，避免新增字段时遗漏。
     // 当前表单管理的字段不能带回旧值，否则用户清空字段后无法保存；模式不支持的字段同样不保留。
     const existing = (editingId.value ? agents.value[editingId.value] : null) as any
     const managedFields = new Set([...Object.keys(form.value), 'agents'])
-    const unsupportedFields = new Set<string>()
-    if (type === AgentMode.ACP) {
-      for (const key of ['mcp', 'mcpExclude', 'mcpParams', 'skills', 'skillsExclude', 'autoApproveTools']) {
-        unsupportedFields.add(key)
-      }
-    }
+    const toolFields = ['mcp', 'mcpExclude', 'mcpParams', 'skills', 'skillsExclude', 'autoApproveTools']
     for (const [key, value] of Object.entries(existing || {})) {
-      if (!managedFields.has(key) && !unsupportedFields.has(key)) {
+      if (!managedFields.has(key) && (isSupportedMode(existing.type || AgentMode.Single) || toolFields.includes(key))) {
         (config as any)[key] = value
       }
     }
@@ -232,7 +183,7 @@ async function deleteSubAgent(idx: number) {
 }
 
 function subAgentSelectOptions() {
-  return agentOptions.value.filter(a => a.id !== subAgentExclude.value)
+  return agentOptions.value.filter(a => a.id !== subAgentExclude.value && isSupportedMode(a.type || AgentMode.Single))
 }
 
 defineExpose({ open })
@@ -255,77 +206,38 @@ defineExpose({ open })
         @invalid="(reason) => reason === 'duplicate' ? toast.show('success', t('agents.tags_duplicate')) : null"
       />
     </SFormItem>
-    <SFormItem :label="t('common.type') + ' *'" :hint="form.type === 'generative' ? t('agents.generative_removed') : undefined">
+    <SFormItem :label="t('common.type') + ' *'" :hint="!isSupportedMode(form.type) ? t('agents.unsupported_mode') : undefined">
       <SSelect v-model:value="form.type" :options="[
         { value: AgentMode.Single, label: t('agents.type_single') },
         { value: AgentMode.ReAct, label: t('agents.type_react') },
-        { value: AgentMode.ACP, label: t('agents.type_acp') },
       ]" />
     </SFormItem>
 
-    <!-- 系统提示词（ACP 模式无 systemPrompt，由外部 Agent 自行管理） -->
-    <SFormItem v-if="form.type !== AgentMode.ACP" :label="t('agents.system_prompt')">
+    <!-- 系统提示词 -->
+    <SFormItem :label="t('agents.system_prompt')">
       <STextarea v-model:value="form.systemPrompt" :rows="3" :placeholder="t('agents.system_prompt_placeholder')" />
     </SFormItem>
 
-    <!-- Model (ACP 模式不需要本地模型) -->
-    <SFormItem v-if="form.type !== AgentMode.ACP" :label="t('agents.model_col') + ' *'">
+    <!-- Model -->
+    <SFormItem :label="t('agents.model_col') + ' *'">
       <SSelect v-model:value="form.model" :options="[{ value: '', label: t('common.select_placeholder') }, ...modelOptions.map(m => ({ value: m.id, label: m.label }))]" />
     </SFormItem>
 
-    <!-- Compact Model (ACP 不支持) -->
+    <!-- Compact Model -->
     <SFormItem
-      v-if="form.type !== AgentMode.ACP"
       :label="t('agents.compact_model')"
       :hint="t('agents.compact_model_hint')"
     >
       <SSelect v-model:value="form.compactModel" :options="[{ value: '', label: t('agents.compact_model_placeholder') }, ...modelOptions.map(m => ({ value: m.id, label: m.label }))]" />
     </SFormItem>
 
-    <!-- ACP 专属字段 -->
-    <template v-if="form.type === AgentMode.ACP">
-      <SFormItem :label="t('agents.acp_preset')">
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <SButton v-for="(p, i) in acpPresets" :key="i" type="outline" size="small" @click="applyPreset(i)">{{ p.label }}</SButton>
-        </div>
-      </SFormItem>
-      <SFormItem :label="t('agents.acp_command') + ' *'">
-        <SInput v-model:value="form.command" :placeholder="t('agents.acp_command_placeholder')" />
-      </SFormItem>
-      <SFormItem :label="t('agents.acp_args')">
-        <div v-for="(_, i) in form.args" :key="i" style="display:flex;gap:6px;margin-bottom:4px">
-          <SInput v-model:value="form.args[i]" :placeholder="t('agents.acp_args_placeholder')" style="flex:1" />
-          <SButton type="error" size="small" @click="form.args.splice(i, 1)" style="flex-shrink:0">&times;</SButton>
-        </div>
-        <SButton type="outline" size="small" @click="form.args.push('')">+ {{ t('agents.acp_args_add') }}</SButton>
-      </SFormItem>
-      <SFormItem :label="t('agents.acp_session_mode')" :hint="t('agents.acp_session_mode_hint')">
-        <SSelect v-model:value="form.sessionMode" :options="[
-          { value: ACPSessionMode.Persistent, label: t('agents.acp_session_persistent') },
-          { value: ACPSessionMode.Transient, label: t('agents.acp_session_transient') },
-        ]" />
-      </SFormItem>
-      <SFormItem :label="t('agents.acp_init_timeout')" :hint="t('agents.acp_init_timeout_hint')">
-        <SInput v-model:value.number="form.initTimeout" type="number" :placeholder="t('agents.acp_init_timeout_placeholder')" />
-      </SFormItem>
-      <SFormItem :label="t('agents.acp_env')">
-        <div v-for="(item, i) in form.env" :key="i" style="display:flex;gap:6px;margin-bottom:4px">
-          <SInput v-model:value="item.key" placeholder="KEY" style="flex:1" />
-          <SInput v-model:value="item.value" placeholder="VALUE" style="flex:2" />
-          <SButton type="error" size="small" @click="form.env.splice(i, 1)" style="flex-shrink:0">&times;</SButton>
-        </div>
-        <SButton type="outline" size="small" @click="form.env.push({ key: '', value: '' })">+ {{ t('agents.acp_env_add') }}</SButton>
-      </SFormItem>
-    </template>
-
     <!-- autoApproveAllTools -->
     <SFormItem>
       <SCheckCard v-model:checked="form.autoApproveAllTools">{{ t('agents.auto_approve_all_tools') }}</SCheckCard>
     </SFormItem>
 
-    <!-- modelCallTimeout (ACP 不需要) -->
+    <!-- modelCallTimeout -->
     <SFormItem
-      v-if="form.type !== AgentMode.ACP"
       :label="t('agents.model_call_timeout')"
     >
       <SInput v-model:value.number="form.modelCallTimeout" type="number" :placeholder="t('agents.model_call_timeout_placeholder')" />

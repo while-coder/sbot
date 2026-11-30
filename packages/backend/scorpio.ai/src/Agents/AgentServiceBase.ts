@@ -4,6 +4,7 @@ import { ILoggerService, ILogger } from "../Logger";
 import { resizeImageIfNeeded, detectImageMimeType } from "../Utils/contentUtils";
 import { formatError } from "../Core";
 import type { TurnSteering } from "./TurnSteering";
+import type { AgentTool } from "scorpio.llm";
 
 
 export const DEFAULT_MAX_HISTORY_TOKENS = 150_000;
@@ -50,8 +51,11 @@ export type OnCreateThinkFn = (taskId?: string) => Promise<void>;
  */
 export interface IAgentCallback {
     steering?: TurnSteering;
-    /** Optional ordered list of tools exposed for this turn. */
-    toolNames?: readonly string[];
+    turnTools?: readonly AgentTool[];
+    /** Pause after saving the model message, before executing any of its tool calls. */
+    pauseAfterMessage?(message: ChatMessage): boolean;
+    /** Start from history after the caller has saved the pending tool results. */
+    resumeFromHistory?: boolean;
 
     /**
      * 接收完整的消息（在节点输出完成后触发）

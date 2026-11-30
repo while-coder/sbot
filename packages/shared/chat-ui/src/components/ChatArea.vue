@@ -201,6 +201,7 @@ defineExpose({ scrollToBottom })
 
       <div v-if="pendingAsk" class="chatui-input-ask">
         <AskForm
+          :key="pendingAsk.id"
           :ask-event="pendingAsk"
           :labels="labels"
           @submit="emit('answer', $event)"

@@ -6,8 +6,8 @@ import { ModelProvider, ModelServiceFactory } from "scorpio.ai";
 import { registerBuiltInLlmProviders } from "./LlmProviders";
 import { registerBuiltInSaverProviders } from "./SaverProviders";
 export type { AgentSubNode } from "scorpio.ai";
-import { DEFAULT_PORT, SaverType, AgentMode, ACPSessionMode, IntentFilterMode, SaverConfig, ChannelConfig, MemoryProfileConfig, WEB_CHANNEL_ID, WEB_CHANNEL_TYPE, type AgentStoreSource, type AgentSourceEntry } from "@sbot/shared";
-export { DEFAULT_PORT, SaverType, AgentMode, ACPSessionMode, IntentFilterMode, SaverConfig, ChannelConfig, MemoryProfileConfig } from "@sbot/shared";
+import { DEFAULT_PORT, SaverType, AgentMode, IntentFilterMode, SaverConfig, ChannelConfig, MemoryProfileConfig, WEB_CHANNEL_ID, WEB_CHANNEL_TYPE } from "@sbot/shared";
+export { DEFAULT_PORT, SaverType, AgentMode, IntentFilterMode, SaverConfig, ChannelConfig, MemoryProfileConfig } from "@sbot/shared";
 
 export const isDev = process.env.NODE_ENV === 'development';
 
@@ -18,7 +18,6 @@ export function envHttpPort(): number | undefined {
   const p = Number.parseInt(process.env.SBOT_HTTP_PORT ?? '', 10);
   return Number.isInteger(p) && p > 0 && p < 65536 ? p : undefined;
 }
-export type { AgentSourceEntry } from "@sbot/shared";
 
 /**
  * ModelConfig 的命名扩展（key 为 UUID）
@@ -69,25 +68,13 @@ export interface ReactAgentEntry extends ToolAgentEntry {
 }
 
 /**
- * ACP 模式 Agent 配置（通过 ACP 协议委派给外部编码 Agent）
- */
-export interface ACPAgentEntry extends BaseAgentEntry {
-  type: AgentMode.ACP;
-  command: string;
-  args?: string[];
-  env?: Record<string, string>;
-  sessionMode?: ACPSessionMode;
-  initTimeout?: number;        // ACP 进程初始化超时（秒），不设置或 <=0 表示不超时
-}
-
-/**
  * Agent 配置条目（联合类型）
  */
-export type AgentEntry = SingleAgentEntry | ReactAgentEntry | ACPAgentEntry;
+export type AgentEntry = SingleAgentEntry | ReactAgentEntry;
 
 export function assertAgentModeAvailable(id: string, type: unknown): void {
-  if (type === 'generative') {
-    throw Object.assign(new Error(`Agent "${id}" uses the retired Generative mode. Edit its configuration and choose Single, ReAct, or ACP before using it.`), { status: 400 });
+  if (type != null && type !== '' && type !== AgentMode.Single && type !== AgentMode.ReAct) {
+    throw Object.assign(new Error(`Agent "${id}" uses unsupported mode "${String(type)}". Choose Single or ReAct in its configuration.`), { status: 400 });
   }
 }
 
@@ -107,7 +94,6 @@ export interface Settings {
   memoryProfiles?: Record<string, MemoryProfileConfig>;
   channels?: Record<string, ChannelConfig>;
   plugins?: string[];
-  agentSources?: AgentSourceEntry[];
 }
 
 // Record<keyof Settings, true> 保证与接口同步：漏写或多写都会编译报错
@@ -116,7 +102,7 @@ const SETTINGS_KEYS: ReadonlySet<string> = new Set(Object.keys({
   startupCommands: true, autoCheckUpdate: true, checkUpdateTime: true, maxImageSize: true, contextFileNames: true,
   models: true, savers: true,
   memoryProfiles: true, channels: true,
-  plugins: true, agentSources: true,
+  plugins: true,
 } satisfies Record<keyof Settings, true>));
 
 /**
@@ -169,9 +155,9 @@ class Config {
 
   /**
    * 从 ~/.sbot/agents/<id>/ 目录读取单个 Agent 配置
-   * 合并 system-prompt.md 和 .store.json
+   * 合并 system-prompt.md
    */
-  private _readAgentDir(id: string): (AgentEntry & { id: string; storeSource?: AgentStoreSource }) | null {
+  private _readAgentDir(id: string): (AgentEntry & { id: string }) | null {
     const agentDir = path.join(this._configDir, 'agents', id);
     const agentJsonPath = path.join(agentDir, 'agent.json');
     if (!fs.existsSync(agentJsonPath)) return null;
@@ -179,22 +165,12 @@ class Config {
     try {
       const entry = JSON.parse(fs.readFileSync(agentJsonPath, 'utf-8')) as AgentEntry;
 
-      // 读取 system-prompt.md（ACP 模式无 systemPrompt，跳过）
-      if (entry.type !== AgentMode.ACP) {
-        const promptPath = path.join(agentDir, 'system-prompt.md');
-        if (fs.existsSync(promptPath)) {
-          entry.systemPrompt = fs.readFileSync(promptPath, 'utf-8');
-        }
+      const promptPath = path.join(agentDir, 'system-prompt.md');
+      if (fs.existsSync(promptPath)) {
+        entry.systemPrompt = fs.readFileSync(promptPath, 'utf-8');
       }
 
-      // 读取 .store.json
-      let storeSource: AgentStoreSource | undefined;
-      const storePath = path.join(agentDir, '.store.json');
-      if (fs.existsSync(storePath)) {
-        storeSource = JSON.parse(fs.readFileSync(storePath, 'utf-8'));
-      }
-
-      return { ...entry, id, storeSource };
+      return { ...entry, id };
     } catch {
       return null;
     }
@@ -203,11 +179,11 @@ class Config {
   /**
    * 列出所有 Agent 目录配置
    */
-  listAgents(): (AgentEntry & { id: string; storeSource?: AgentStoreSource })[] {
+  listAgents(): (AgentEntry & { id: string })[] {
     const agentsDir = path.join(this._configDir, 'agents');
     if (!fs.existsSync(agentsDir)) return [];
 
-    const results: (AgentEntry & { id: string; storeSource?: AgentStoreSource })[] = [];
+    const results: (AgentEntry & { id: string })[] = [];
     const entries = fs.readdirSync(agentsDir, { withFileTypes: true });
 
     for (const dirent of entries) {
@@ -222,7 +198,7 @@ class Config {
   /**
    * 获取 Agent 配置
    */
-  getAgent(id: string): AgentEntry & { id: string; storeSource?: AgentStoreSource } {
+  getAgent(id: string): AgentEntry & { id: string } {
     const trimmed = id.trim();
     const fromDir = this._readAgentDir(trimmed);
     if (fromDir) return fromDir;
@@ -237,7 +213,7 @@ class Config {
     const agentDir = this.getConfigPath(`agents/${id}`, true);
 
     // 提取并分离 systemPrompt
-    const { systemPrompt, storeSource, id: _id, maxHistoryRounds: _maxHistoryRounds, ...rest } = entry;
+    const { systemPrompt, id: _id, maxHistoryRounds: _maxHistoryRounds, ...rest } = entry;
 
     // 写入 agent.json
     fs.writeFileSync(path.join(agentDir, 'agent.json'), JSON.stringify(rest, null, 2), 'utf-8');
@@ -248,14 +224,6 @@ class Config {
       fs.writeFileSync(promptPath, systemPrompt, 'utf-8');
     } else if (fs.existsSync(promptPath)) {
       fs.unlinkSync(promptPath);
-    }
-
-    // 写入或删除 .store.json
-    const storePath = path.join(agentDir, '.store.json');
-    if (storeSource !== undefined) {
-      fs.writeFileSync(storePath, JSON.stringify(storeSource, null, 2), 'utf-8');
-    } else if (fs.existsSync(storePath)) {
-      fs.unlinkSync(storePath);
     }
   }
 

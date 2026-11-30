@@ -67,7 +67,7 @@ function openModelsSettings(): void {
 
 // ── 设置 modal：菜单/引导卡统一入口（Rust 菜单广播 sbot://open-settings） ──
 
-type SettingsPage = 'general' | 'models' | 'about' | 'feature-loops'
+type SettingsPage = 'general' | 'models' | 'about'
 
 const settingsOpen = ref(false)
 const settingsPage = ref<SettingsPage>('general')
@@ -81,7 +81,7 @@ function openSettings(page: SettingsPage): void {
 
 const unlistenOpenSettings = listen<{ page?: string | null }>('sbot://open-settings', (e) => {
   const page = e.payload?.page
-  openSettings(page === 'models' || page === 'about' || page === 'feature-loops' ? page : 'general')
+  openSettings(page === 'models' || page === 'about' ? page : 'general')
 })
 
 // ── 设置变更 → 等聊天流空闲后重挂 ChatView（ChatView 仅 mount 时拉一次配置） ──

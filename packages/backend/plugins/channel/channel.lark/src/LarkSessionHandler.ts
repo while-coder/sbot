@@ -38,9 +38,11 @@ export interface LarkActionArgs {
   code: string;
   data: any;
   form_value: any;
+  extraInfo?: string;
 }
 
 export class LarkSessionHandler extends ChannelSessionHandler<LarkChatProvider> {
+  override readonly supportsAsk = true;
   constructor(session: SessionService, private larkService: LarkService) {
     super(session);
   }
@@ -251,7 +253,7 @@ export class LarkSessionHandler extends ChannelSessionHandler<LarkChatProvider> 
           delete merged[key];
         }
       }
-      this.resolveAsk(data.id, merged);
+      await this.resolveAsk(data?.id, merged);
       return;
     }
     if (code === ACTION_ABORT) {

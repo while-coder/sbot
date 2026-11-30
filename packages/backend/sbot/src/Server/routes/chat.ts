@@ -9,7 +9,7 @@ export class ChatRoutes {
         app.get('/api/session-status', async (req, res) => {
             const { profileId } = req.query as { profileId?: string };
             if (!profileId) { res.status(400).json({ error: 'profileId is required' }); return; }
-            const info = sessionManager.getInfo(profileId);
+            const info = await sessionManager.getWebSessionStatus(profileId);
             if (!info) { res.json(null); return; }
             res.json(info);
         });

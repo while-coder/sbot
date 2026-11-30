@@ -7,6 +7,7 @@ import { database } from "../Core/Database"
 import { SaverPool } from "../Agent/SaverPool"
 import { config, AgentMode, type ToolAgentEntry } from "../Core/Config"
 import { loadPrompt } from "../Core/PromptLoader"
+import { readPendingAsk, type PendingAsk } from "../Processing/PendingAsk"
 
 const BUILTIN_ARG_LIST = 'list';
 const BUILTIN_ARG_RESET = 'reset';
@@ -14,6 +15,7 @@ const BUILTIN_ARG_CLEAR = 'clear';
 
 type SbotService = SessionService & {
     resolveSessionConfig(args: any): Promise<EffectiveSession | undefined>;
+    dismissPendingAsk(ask: PendingAsk, args: any): Promise<void>;
 }
 
 function mdText(value: unknown): string {
@@ -175,7 +177,9 @@ export class ClearCommand implements ICommand {
             return mdTitle('无法获取 saver', mdText(formatError(e)));
         }
         try {
+            const ask = readPendingAsk(await handle.saver.getMessages());
             await handle.saver.clearMessages();
+            if (ask) await session.dismissPendingAsk(ask, this._context.args);
             session.settings = {};
             session.saveSettings();
             return mdTitle('历史记录已清理');
@@ -225,6 +229,7 @@ export class CompactCommand implements ICommand {
                 GlobalLoggerService.getLoggerService(),
             );
             const allMessages = await handle.saver.getAllMessages();
+            if (readPendingAsk(allMessages.map(row => row.message))) return mdTitle('请先处理当前待回答的问题');
             if (allMessages.length <= 1) return `${mdTitle('无需压缩')}\n消息过少。`;
 
             const postMessage = await compactor.compact(allMessages, false);

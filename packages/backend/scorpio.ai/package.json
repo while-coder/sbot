@@ -8,7 +8,6 @@
     "build": "rimraf dist && tsc -b --force"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "^0.26.0",
     "@modelcontextprotocol/sdk": "catalog:",
     "commander": "catalog:",
     "cron": "catalog:",

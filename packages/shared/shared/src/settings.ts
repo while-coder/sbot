@@ -13,12 +13,6 @@ export enum SaverType {
 export enum AgentMode {
   Single     = "single",
   ReAct      = "react",
-  ACP        = "acp",
-}
-
-export enum ACPSessionMode {
-  Persistent = "persistent",
-  Transient  = "transient",
 }
 
 export enum ModelProvider {
@@ -103,13 +97,6 @@ export interface SubAgentRef {
   desc: string
 }
 
-export interface AgentStoreSource {
-  url: string
-  version?: string
-  installedAt: string
-  updatedAt?: string
-}
-
 export interface McpBuiltin {
   name: string
   description?: string
@@ -137,7 +124,6 @@ export interface AgentConfig {
   name?: string
   type: AgentMode | string
   tags?: string[]
-  // 所有模式（ACP 除外）
   model?: string
   systemPrompt?: string
   // 所有模式
@@ -153,36 +139,6 @@ export interface AgentConfig {
   modelCallTimeout?: number
   // react
   agents?: SubAgentRef[]
-  // acp
-  command?: string
-  args?: string[]
-  env?: Record<string, string>
-  sessionMode?: ACPSessionMode
-  /** ACP process initialization timeout in seconds. <=0 or unset = no timeout. */
-  initTimeout?: number
-  // store
-  storeSource?: AgentStoreSource
-}
-
-/** 单个版本的配置快照 */
-export interface AgentPackageVersion {
-  version: string
-  agent: Omit<AgentConfig, 'storeSource' | 'mcp' | 'mcpExclude' | 'skills' | 'skillsExclude' | 'autoApproveTools' | 'autoApproveAllTools' | 'model'>
-}
-
-/** 智能体包 = 元信息 + 版本列表（index 0 = 最新版） */
-export interface AgentPackage {
-  id: string
-  name: string
-  description?: string
-  author?: string
-  tags?: string[]
-  versions: AgentPackageVersion[]
-}
-
-export interface AgentSourceEntry {
-  url: string
-  name?: string
 }
 
 export interface SessionConfig {
@@ -295,5 +251,4 @@ export interface Settings {
   memoryProfiles?: Record<string, MemoryProfileConfig>
   channels?: Record<string, ChannelConfig>
 
-  agentSources?: AgentSourceEntry[]
 }

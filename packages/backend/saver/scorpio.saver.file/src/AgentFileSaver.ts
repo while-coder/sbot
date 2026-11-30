@@ -1,4 +1,5 @@
-import { readFile, writeFile, unlink, mkdir } from "fs/promises";
+import { readFile, writeFile, unlink, mkdir, rename } from "fs/promises";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "fs";
 import { dirname } from "path";
 import {
@@ -33,6 +34,7 @@ export class AgentFileSaver implements IAgentSaverService {
     private logger?: SaverLogger;
     private readonly filePath: string;
     private cache?: ThreadFile;
+    private writeQueue = Promise.resolve();
 
     constructor(
         filePath: string,
@@ -102,9 +104,21 @@ export class AgentFileSaver implements IAgentSaverService {
     }
 
     private async writeThreadFile(file: ThreadFile): Promise<void> {
-        const dir = dirname(this.filePath);
-        if (!existsSync(dir)) await mkdir(dir, { recursive: true });
-        await writeFile(this.filePath, JSON.stringify(file, null, 2), "utf-8");
+        const snapshot = JSON.stringify(file, null, 2);
+        const write = this.writeQueue.then(async () => {
+            const dir = dirname(this.filePath);
+            if (!existsSync(dir)) await mkdir(dir, { recursive: true });
+            const temporaryPath = `${this.filePath}.${randomUUID()}.tmp`;
+            try {
+                await writeFile(temporaryPath, snapshot, "utf-8");
+                await rename(temporaryPath, this.filePath);
+            } catch (error) {
+                await unlink(temporaryPath).catch(() => {});
+                throw error;
+            }
+        });
+        this.writeQueue = write.catch(() => {});
+        await write;
     }
 
     async pushMessage(message: ChatMessage, options?: ChatMessageOptions): Promise<void> {
@@ -151,6 +165,7 @@ export class AgentFileSaver implements IAgentSaverService {
     }
 
     async clearMessages(): Promise<void> {
+        await this.writeQueue;
         this.cache = undefined;
         if (existsSync(this.filePath)) {
             await unlink(this.filePath);

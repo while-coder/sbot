@@ -36,11 +36,11 @@ const sortOptions = computed(() => [
 ])
 
 const sortedAgentRows = computed<AgentRow[]>(() => {
-  const typeOrder = (type: string) => type === 'react' ? 0 : type === 'single' ? 1 : type === 'acp' ? 2 : 3
+  const typeOrder = (type: string) => type === 'react' ? 0 : type === 'single' ? 1 : 2
   const rows = Object.entries(agents.value).map(([id, a]) => ({ id, ...(a as any) }))
   const cmp = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' })
   const nameOf = (r: AgentRow) => r.name || r.id || ''
-  const modelOf = (r: AgentRow) => r.type === 'acp' ? (r.command || '') : (r.model ? modelName(r.model) : '')
+  const modelOf = (r: AgentRow) => r.model ? modelName(r.model) : ''
   switch (sortBy.value) {
     case 'name-asc':   return rows.sort((a, b) =>  cmp(nameOf(a), nameOf(b)))
     case 'name-desc':  return rows.sort((a, b) => -cmp(nameOf(a), nameOf(b)))
@@ -161,23 +161,6 @@ function switchTab(id: string, tab: 'config' | 'skills' | 'mcp') {
   if (tab === 'mcp')    loadMcp(id)
 }
 
-async function exportAgent(id: string) {
-  try {
-    const res = await apiFetch(`/api/agent-store/export?id=${encodeURIComponent(id)}`)
-    const pkg = res.data ?? res
-    const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${pkg.name || id}.json`
-    a.click()
-    URL.revokeObjectURL(url)
-    toast.show('success', t('agentStore.export_success'))
-  } catch (e: any) {
-    toast.show('error', e.message)
-  }
-}
-
 async function removeAgent(id: string) {
   const label = (agents.value[id] as any)?.name || id
   if (!await confirm.show({ title: t('agents.confirm_delete', { name: label }), error: true , content: ''})) return
@@ -281,12 +264,10 @@ async function refresh() {
   }
 }
 
-function tabsForAgent(id: string, type: string): { key: 'config' | 'skills' | 'mcp'; label: string }[] {
+function tabsForAgent(id: string): { key: 'config' | 'skills' | 'mcp'; label: string }[] {
   const tabs: { key: 'config' | 'skills' | 'mcp'; label: string }[] = [{ key: 'config', label: t('agents.tab_config') }]
-  if (type !== 'acp') {
-    tabs.push({ key: 'skills', label: `${t('agents.tab_skills')} (${getSkills(id).length + getGlobals(id).length})` })
-    tabs.push({ key: 'mcp', label: `${t('agents.tab_tools')} (${getMcpGlobals(id).length + getMcpServers(id).length})` })
-  }
+  tabs.push({ key: 'skills', label: `${t('agents.tab_skills')} (${getSkills(id).length + getGlobals(id).length})` })
+  tabs.push({ key: 'mcp', label: `${t('agents.tab_tools')} (${getMcpGlobals(id).length + getMcpServers(id).length})` })
   return tabs
 }
 
@@ -416,18 +397,14 @@ async function saveMcpParams() {
         </template>
 
         <template #model="{ row }">
-          <template v-if="row.type === 'acp'">
-            <span class="acp-command">{{ row.command }}</span>
-          </template>
-          <template v-else>{{ row.model ? modelName(row.model) : '-' }}</template>
+          {{ row.model ? modelName(row.model) : '-' }}
         </template>
 
         <template #ops="{ row }">
           <div class="ops-cell">
             <SButton type="outline" size="small" @click="agentModal?.open(row.id)">{{ t('common.edit') }}</SButton>
-            <SButton v-if="row.type !== 'acp'" type="outline" size="small" @click="agentMcpModal?.open(row.id)">{{ t('agents.tab_tools') }}</SButton>
-            <SButton v-if="row.type !== 'acp'" type="outline" size="small" @click="agentSkillsModal?.open(row.id)">{{ t('agents.tab_skills') }}</SButton>
-            <SButton type="outline" size="small" @click="exportAgent(row.id)">{{ t('agentStore.export_btn') }}</SButton>
+            <SButton type="outline" size="small" @click="agentMcpModal?.open(row.id)">{{ t('agents.tab_tools') }}</SButton>
+            <SButton type="outline" size="small" @click="agentSkillsModal?.open(row.id)">{{ t('agents.tab_skills') }}</SButton>
             <SButton type="error" size="small" @click="removeAgent(row.id)">{{ t('common.delete') }}</SButton>
           </div>
         </template>
@@ -435,7 +412,7 @@ async function saveMcpParams() {
         <template #expanded="{ row }">
           <div class="agent-tab-bar">
             <button
-              v-for="tab in tabsForAgent(row.id, row.type)"
+              v-for="tab in tabsForAgent(row.id)"
               :key="tab.key"
               @click="switchTab(row.id, tab.key)"
               class="agent-tab"
@@ -452,34 +429,21 @@ async function saveMcpParams() {
                   <SInfoRow :label="t('common.type')">
                     <span class="type-tag">{{ row.type }}</span>
                   </SInfoRow>
-                  <template v-if="row.type === 'acp'">
-                    <SInfoRow :label="t('agents.acp_command')" mono>{{ row.command }}</SInfoRow>
-                    <SInfoRow v-if="row.args?.length" :label="t('agents.acp_args')" mono>{{ row.args.join(' ') }}</SInfoRow>
-                    <SInfoRow :label="t('agents.acp_session_mode')">
-                      <span class="type-tag">{{ row.sessionMode || 'persistent' }}</span>
-                    </SInfoRow>
-                    <SInfoRow v-if="row.initTimeout" :label="t('agents.acp_init_timeout')">{{ row.initTimeout }}s</SInfoRow>
-                    <SInfoRow v-if="row.env && Object.keys(row.env).length" :label="t('agents.acp_env')">
-                      <div v-for="(v, k) in row.env" :key="k" class="env-line">{{ k }}={{ v }}</div>
-                    </SInfoRow>
-                  </template>
-                  <template v-else>
-                    <SInfoRow v-if="row.model" :label="t('agents.model_col')">{{ modelName(row.model) }}</SInfoRow>
-                    <SInfoRow v-if="row.saver" :label="t('agents.storage_label')" mono>{{ row.saver }}</SInfoRow>
-                    <SInfoRow :label="t('agents.tab_skills')">
-                      <span v-if="row.skills === '*'" class="config-badge config-badge-info">{{ t('agents.use_all') }}</span>
-                      <span v-else-if="Array.isArray(row.skills) && row.skills.length" class="info-count">{{ row.skills.length }} {{ t('agents.items_selected') }}</span>
-                      <span v-else class="info-dash">-</span>
-                    </SInfoRow>
-                    <SInfoRow :label="t('agents.tab_tools')">
-                      <span v-if="row.mcp === '*'" class="config-badge config-badge-info">{{ t('agents.use_all') }}</span>
-                      <span v-else-if="Array.isArray(row.mcp) && row.mcp.length" class="info-count">{{ row.mcp.length }} {{ t('agents.items_selected') }}</span>
-                      <span v-else class="info-dash">-</span>
-                    </SInfoRow>
-                    <SInfoRow v-if="row.autoApproveAllTools" :label="t('agents.auto_approve_all_tools')">
-                      <span class="config-badge config-badge-warn">ON</span>
-                    </SInfoRow>
-                  </template>
+                  <SInfoRow v-if="row.model" :label="t('agents.model_col')">{{ modelName(row.model) }}</SInfoRow>
+                  <SInfoRow v-if="row.saver" :label="t('agents.storage_label')" mono>{{ row.saver }}</SInfoRow>
+                  <SInfoRow :label="t('agents.tab_skills')">
+                    <span v-if="row.skills === '*'" class="config-badge config-badge-info">{{ t('agents.use_all') }}</span>
+                    <span v-else-if="Array.isArray(row.skills) && row.skills.length" class="info-count">{{ row.skills.length }} {{ t('agents.items_selected') }}</span>
+                    <span v-else class="info-dash">-</span>
+                  </SInfoRow>
+                  <SInfoRow :label="t('agents.tab_tools')">
+                    <span v-if="row.mcp === '*'" class="config-badge config-badge-info">{{ t('agents.use_all') }}</span>
+                    <span v-else-if="Array.isArray(row.mcp) && row.mcp.length" class="info-count">{{ row.mcp.length }} {{ t('agents.items_selected') }}</span>
+                    <span v-else class="info-dash">-</span>
+                  </SInfoRow>
+                  <SInfoRow v-if="row.autoApproveAllTools" :label="t('agents.auto_approve_all_tools')">
+                    <span class="config-badge config-badge-warn">ON</span>
+                  </SInfoRow>
                 </SInfoTable>
               </SCard>
 
@@ -614,12 +578,6 @@ async function saveMcpParams() {
   color: var(--sui-fg);
   white-space: nowrap;
 }
-.acp-command {
-  font-family: var(--sui-font-mono);
-  font-size: var(--sui-fs-sm);
-  color: #0f766e;
-}
-
 .agent-type-badge {
   display: inline-block;
   font-family: var(--sui-font-mono);
@@ -630,7 +588,6 @@ async function saveMcpParams() {
 }
 .agent-type-react { background: #ede9fe; color: #6d28d9; }
 .agent-type-single { background: #f0f4f8; color: #64748b; }
-.agent-type-acp { background: #ccfbf1; color: #0f766e; }
 
 .config-badge {
   display: inline-block;
@@ -736,10 +693,6 @@ async function saveMcpParams() {
   border-radius: var(--sui-radius-sm);
   font-size: var(--sui-fs-sm);
 }
-.env-line {
-  font-family: var(--sui-font-mono);
-  font-size: var(--sui-fs-sm);
-}
 .info-count {
   font-size: var(--sui-fs-sm);
   color: var(--sui-fg-secondary);
@@ -828,7 +781,6 @@ async function saveMcpParams() {
 /* Dark theme overrides */
 html[data-theme="dark"] .agent-type-react { background: #3b2d5c; color: #c4b5fd; }
 html[data-theme="dark"] .agent-type-single { background: #2a2a2a; color: #aaa; }
-html[data-theme="dark"] .agent-type-acp { background: #134e4a; color: #5eead4; }
 html[data-theme="dark"] .config-badge-id { background: #0c4a6e; color: #7dd3fc; }
 html[data-theme="dark"] .config-badge-info { background: #1e3a5f; color: #93c5fd; }
 html[data-theme="dark"] .config-badge-warn { background: #422006; color: #fcd34d; }
@@ -836,5 +788,4 @@ html[data-theme="dark"] .config-badge-tag { background: #334155; color: #cbd5e1;
 html[data-theme="dark"] .config-badge-tag-active { background: #e5e7eb; color: #1f2937; }
 html[data-theme="dark"] .config-badge-ref { background: #14432a; color: #86efac; }
 html[data-theme="dark"] .config-badge-unused { background: #4c1d1d; color: #fca5a5; }
-html[data-theme="dark"] .acp-command { color: #5eead4; }
 </style>

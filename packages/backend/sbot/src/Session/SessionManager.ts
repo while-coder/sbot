@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { ICommand, MessageType, MessageRole, MessageKind, type MessageContent, trimContent, isEmptyContent, runtimeActivity } from "scorpio.ai";
-import { SessionManager, SessionService, ChannelMessageArgs, ChannelSessionHandler } from "channel.base";
+import { SessionManager, SessionService, SessionStatus, ChannelMessageArgs, ChannelSessionHandler, type SessionInfo } from "channel.base";
 import { type AgentTool } from "scorpio.ai";
 import { WEB_CHANNEL_ID } from "@sbot/shared";
 import { config } from "../Core/Config";
@@ -14,6 +14,9 @@ import { intentFilterMiddleware } from "../Middleware/intentFilter";
 import type { MessageContext } from "../Middleware/types";
 
 import { getBuiltInCommands } from "./BuiltInCommands";
+import { database, type ChannelSessionRow } from "../Core/Database";
+import { LoggerService } from "../Core/LoggerService";
+import { getAskInfo, readPendingAsk, type AskSubmission, type PendingAsk } from "../Processing/PendingAsk";
 
 export interface ChannelRouteArgs extends ChannelMessageArgs {
     channelType: string;
@@ -23,6 +26,7 @@ export interface ChannelRouteArgs extends ChannelMessageArgs {
     agentTools?: AgentTool[];
     onComplete?: (error?: any) => void;
     onSteeringRejected?: (message: string) => void;
+    askSubmission?: AskSubmission;
 }
 
 type AcceptSteering = (query: MessageContent, onRejected: () => void) => boolean;
@@ -40,7 +44,9 @@ const processAIHandler = createProcessAIHandler();
 class SbotSession extends SessionService {
     private manager: SbotSessionManager;
     private channel?: ChannelSessionHandler;
+    private channelId?: string;
     private activeSteering?: SessionSteering;
+    private readonly queuedAsks = new Set<string>();
 
     constructor(threadId: string, manager: SbotSessionManager) {
         super(threadId, config.getConfigPath(`profiles/${threadId}/settings.json`));
@@ -48,8 +54,9 @@ class SbotSession extends SessionService {
     }
 
     private getChannel(args: ChannelRouteArgs) {
-        if (!this.channel) {
+        if (!this.channel || this.channelId !== args.channelId) {
             this.channel = this.manager.createChannel(args.channelType, this, args.channelId);
+            this.channelId = args.channelId;
         }
         return this.channel;
     }
@@ -117,6 +124,7 @@ class SbotSession extends SessionService {
     }
 
     protected async onProcessEnd(query: MessageContent, args: ChannelRouteArgs, messageType: MessageType, error?: any): Promise<void> {
+        if (args.askSubmission) this.queuedAsks.delete(args.askSubmission.id);
         const active = this.activeSteering;
         this.activeSteering = undefined;
         for (const input of active?.startup ?? []) input.onRejected();
@@ -133,8 +141,21 @@ class SbotSession extends SessionService {
         return getBuiltInCommands();
     }
 
-    async triggerAction(...args: any[]): Promise<void> {
-        await this.channel?.onTriggerAction(...args);
+    enqueueAsk(args: ChannelRouteArgs): Promise<void> {
+        const id = args.askSubmission?.id;
+        if (!id || this.queuedAsks.has(id)) return Promise.resolve();
+        this.queuedAsks.add(id);
+        return super.onReceiveMessage('', args);
+    }
+
+    actionHandler(route: ChannelRouteArgs): ChannelSessionHandler {
+        if (this.channel && this.channelId === route.channelId) return this.channel;
+        return this.manager.createChannel(route.channelType, this, route.channelId);
+    }
+
+    async dismissPendingAsk(ask: PendingAsk, route: ChannelRouteArgs): Promise<void> {
+        this.manager.cancelAskTimeout(ask.id);
+        if (ask.dbSessionId === route.dbSessionId) await this.getChannel(route).dismissAsk(ask.id);
     }
 
     async resolveSessionConfig(args: any): Promise<EffectiveSession | undefined> {
@@ -197,6 +218,7 @@ function mergeMessageContents(items: { query: MessageContent }[]): MessageConten
 
 export class SbotSessionManager extends SessionManager {
     private mergeBuffers = new Map<string, MergeBufferEntry>();
+    private askTimers = new Map<string, ReturnType<typeof setTimeout>>();
     readonly messagePipeline = new MiddlewarePipeline<MessageContext>();
 
     constructor() {
@@ -285,10 +307,86 @@ export class SbotSessionManager extends SessionManager {
 
     // ── Trigger action routing ──
 
+    async getWebSessionStatus(threadId: string): Promise<SessionInfo | undefined> {
+        const active = this.getInfo(threadId);
+        if (active?.pendingAsk || active?.pendingApproval) return active;
+        const row = await database.findOne<ChannelSessionRow>(database.channelSession, {
+            where: { channelId: WEB_CHANNEL_ID, profileId: threadId },
+        });
+        if (!row) return active;
+        const effective = await channelDataService.getEffective(row.id, true);
+        const { saver } = effective.resolved;
+        if (!config.getSaver(saver)) return active;
+        const handle = await SaverPool.getInstance().acquire(saver, threadId);
+        try {
+            const ask = readPendingAsk(await handle.saver.getMessages());
+            if (!ask || ask.dbSessionId !== row.id) return active;
+            if (ask.result && active) return active;
+            this.scheduleAskTimeout(ask, this.actionRoute(row));
+            const pendingAsk = getAskInfo(ask);
+            return { threadId, startedAt: pendingAsk.startedAt, status: SessionStatus.WaitingAsk, pendingAsk };
+        } finally {
+            await handle.release();
+        }
+    }
+
+    scheduleAskTimeout(ask: PendingAsk, route: ChannelRouteArgs): void {
+        const deadline = ask.deadline;
+        if (!deadline || ask.result || this.askTimers.has(ask.id)) return;
+        const timer = setTimeout(() => {
+            this.askTimers.delete(ask.id);
+            if (deadline > Date.now()) {
+                this.scheduleAskTimeout(ask, route);
+                return;
+            }
+            void this.enqueueAsk(route, { id: ask.id, reason: 'timeout' }).catch(error => {
+                LoggerService.getLogger('SessionManager').error(`Ask timeout ${ask.id}: ${error}`);
+            });
+        }, Math.max(0, Math.min(deadline - Date.now(), 2_147_483_647)));
+        timer.unref();
+        this.askTimers.set(ask.id, timer);
+    }
+
+    cancelAskTimeout(id: string): void {
+        clearTimeout(this.askTimers.get(id));
+        this.askTimers.delete(id);
+    }
+
+    private actionRoute(row: ChannelSessionRow): ChannelRouteArgs {
+        return {
+            channelType: config.getChannel(row.channelId)?.type ?? row.channelId,
+            channelId: row.channelId, dbSessionId: row.id, sessionId: row.sessionId,
+        };
+    }
+
+    private async enqueueAsk(route: ChannelRouteArgs, submission: AskSubmission): Promise<void> {
+        if (runtimeActivity.isStopping) return;
+        const { resolved } = await channelDataService.getEffective(route.dbSessionId, true);
+        const threadId = resolved.threadKey;
+        const handle = await SaverPool.getInstance().acquire(resolved.saver, threadId);
+        try {
+            const pending = readPendingAsk(await handle.saver.getMessages());
+            if (pending?.id !== submission.id || pending.dbSessionId !== route.dbSessionId) return;
+        } finally {
+            await handle.release();
+        }
+        const session = this.getOrCreate(threadId) as SbotSession;
+        await session.enqueueAsk({ ...route, askSubmission: submission });
+    }
+
     async onTriggerChannelAction(dbSessionId: number, ...args: any[]): Promise<void> {
-        const threadId = await this.resolveThreadId(dbSessionId);
+        const row = await channelDataService.getSession(dbSessionId, true);
+        if (!row) return;
+        const threadId = String(row.profileId);
         const session = this.getSession(threadId) as SbotSession | undefined;
-        await session?.triggerAction(...args);
+        const route = this.actionRoute(row);
+        if (typeof args[0]?.extraInfo === 'string') route.extraInfo = args[0].extraInfo;
+        const handler = session?.actionHandler(route) ?? this.createChannel(route.channelType, new SbotSession(threadId, this), route.channelId);
+        handler.onAskAnswer = async (id, answers) => {
+            if (typeof id !== 'string' || !answers || typeof answers !== 'object' || Array.isArray(answers)) return;
+            await this.enqueueAsk(route, { id, answers, receivedAt: Date.now() });
+        };
+        await handler.onTriggerAction(...args);
     }
 }
 

@@ -170,9 +170,6 @@ export {
   // 服务类
   SingleAgentService,
   ReActAgentService,
-  ACPAgentServiceBase,
-  TransientACPAgentService,
-  PersistentACPAgentService,
 
   // Token
   T_AgentSubNodes,
@@ -180,11 +177,6 @@ export {
   T_ThinkModelService,
   T_ReActWorkPath,
   T_SummaryModelService,
-  T_ACPCommand,
-  T_ACPArgs,
-  T_ACPEnv,
-  T_ACPWorkPath,
-  T_ACPInitTimeout,
 
   // 类型定义
   GraphNodeType,

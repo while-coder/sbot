@@ -742,9 +742,6 @@ importers:
       agent.skill:
         specifier: workspace:*
         version: link:../plugins/agent/agent.skill
-      axios:
-        specifier: 'catalog:'
-        version: 1.18.0(debug@4.4.3)
       channel.base:
         specifier: workspace:*
         version: link:../plugins/channel/channel.base
@@ -870,9 +867,6 @@ importers:
 
   packages/backend/scorpio.ai:
     dependencies:
-      '@agentclientprotocol/sdk':
-        specifier: ^0.26.0
-        version: 0.26.0(zod@4.4.3)
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
         version: 1.27.1(@cfworker/json-schema@4.1.1)(zod@4.4.3)
@@ -1019,11 +1013,6 @@ importers:
         version: 6.0.3
 
 packages:
-
-  '@agentclientprotocol/sdk@0.26.0':
-    resolution: {integrity: sha512-ialrcI+RzKOYe+fw+TfpyTdRmEoqIkXLlwbTi6XgaXXfdhNcdod7TmE1VsTnG3yTlox8TMTSMQgWbLLbz3r86Q==}
-    peerDependencies:
-      zod: ^3.25.0 || ^4.0.0
 
   '@anthropic-ai/sdk@0.103.0':
     resolution: {integrity: sha512-1uG7RNgoHTUxzOXqSCODKt0UTVlxWiHk/2Tt2/uQJiPW7XzBeKVuJyd3Aw6T3LPyvZV/jDTnPLX7SaM70WLLjA==}
@@ -4667,10 +4656,6 @@ packages:
     resolution: {integrity: sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ==}
 
 snapshots:
-
-  '@agentclientprotocol/sdk@0.26.0(zod@4.4.3)':
-    dependencies:
-      zod: 4.4.3
 
   '@anthropic-ai/sdk@0.103.0(zod@4.4.3)':
     dependencies:

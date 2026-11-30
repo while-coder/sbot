@@ -1,4 +1,4 @@
-import { ChannelPlugin, ChannelPluginContext, IChannelService, ChannelSessionInfo, ChannelCapability } from "channel.base";
+import { ASK_TOOL_NAME, ChannelPlugin, ChannelPluginContext, IChannelService, ChannelSessionInfo, ChannelCapability } from "channel.base";
 import { ChannelUserRow, database, type ChannelSessionRow } from "../Core/Database";
 import { TimeUtils, formatError } from "scorpio.ai";
 import { Op } from "sequelize";
@@ -193,7 +193,7 @@ export class ChannelManager {
 
     getPluginList(): Array<{ type: string; label: string; configSchema: Record<string, any>; builtin: boolean; tools?: { name: string; label: string }[] }> {
         const list: Array<{ type: string; label: string; configSchema: Record<string, any>; builtin: boolean; tools?: { name: string; label: string }[] }> = [
-            { type: WEB_CHANNEL_TYPE, label: 'Web', configSchema: {}, builtin: true },
+            { type: WEB_CHANNEL_TYPE, label: 'Web', configSchema: {}, builtin: true, tools: [{ name: ASK_TOOL_NAME, label: 'Ask the user' }] },
         ];
         for (const p of channelPluginRegistry.list()) {
             list.push({ type: p.type, label: p.label, configSchema: p.configSchema, builtin: false, tools: p.tools });

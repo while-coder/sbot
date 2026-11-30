@@ -25,7 +25,6 @@ import { WEB_CHANNEL_ID } from '@sbot/shared';
 import { settingsCrudHelper } from '../helpers/settingsCrud';
 import { api, throwBad } from '../../utils';
 import { agentRoutes } from './agents';
-import { acpRoutes } from './acp';
 import type { RouteContext } from './types';
 
 export class SettingsRoutes {
@@ -107,7 +106,6 @@ export class SettingsRoutes {
             },
         });
         agentRoutes.register(app, ctx);
-        acpRoutes.register(app, ctx);
         settingsCrudHelper.register(app, 'channels', {
             label: 'Channel',
             checkOnUpdate: true,

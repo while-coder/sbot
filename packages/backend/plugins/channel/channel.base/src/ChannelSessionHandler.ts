@@ -5,7 +5,7 @@ import {
   ToolApproval,
   type MessageContent,
 } from "scorpio.ai";
-import { type AskResponse, type AskToolParams } from "./AskTool";
+import { type AskAnswers, type AskResponse, type AskToolParams } from "./AskTool";
 import { type AgentTool } from "scorpio.ai";
 import { SessionService } from "./SessionService";
 import { ChannelMessageArgs, ProcessAIHandler } from "./ChannelPlugin";
@@ -29,6 +29,8 @@ export abstract class ChannelSessionHandler<TProvider extends AbstractChatProvid
   approvalTimeoutValue: ToolApproval = ToolApproval.Deny;
   askTimeoutMs = 0;
   askTimeoutMessage = 'User did not answer within the allotted time';
+  readonly supportsAsk: boolean = false;
+  onAskAnswer?: (id: string, answers: AskAnswers) => Promise<void>;
 
   private _processAIHandler?: ProcessAIHandler;
 
@@ -106,6 +108,14 @@ export abstract class ChannelSessionHandler<TProvider extends AbstractChatProvid
   protected async enterAsk(_askId: string, _remainSec: number, _params: AskToolParams): Promise<void> {}
   protected async exitAsk(_askId: string): Promise<void> {}
 
+  showAsk(id: string, remainSec: number, params: AskToolParams): Promise<void> {
+    return this.enterAsk(id, remainSec, params);
+  }
+
+  dismissAsk(id: string): Promise<void> {
+    return this.exitAsk(id);
+  }
+
   protected resolveApproval(id: string, status: ToolCallStatus): void {
     const statusToApproval: Partial<Record<ToolCallStatus, ToolApproval>> = {
       [ToolCallStatus.Allow]: ToolApproval.Allow,
@@ -115,8 +125,8 @@ export abstract class ChannelSessionHandler<TProvider extends AbstractChatProvid
     this.session.exitApproval(id, statusToApproval[status] ?? ToolApproval.Deny);
   }
 
-  protected resolveAsk(askId: string, answers: Record<string, string | string[] | boolean | undefined>): void {
-    this.session.exitAsk(askId, answers);
+  protected async resolveAsk(askId: string, answers: AskAnswers): Promise<void> {
+    if (!this.session.exitAsk(askId, answers)) await this.onAskAnswer?.(askId, answers);
   }
 
   protected abort(): void {

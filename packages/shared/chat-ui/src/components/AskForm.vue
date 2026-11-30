@@ -46,7 +46,6 @@ function resolveCustom(i: number, v: string): string {
 }
 
 function submitAsk() {
-  stopTimer()
   const result: Record<string, string | string[]> = {}
   props.askEvent.questions.forEach((_q, i) => {
     const val = answers.value[i]
@@ -58,7 +57,7 @@ function submitAsk() {
       if (resolved !== '') result[String(i)] = resolved
     }
   })
-  emit('submit', { askId: props.askEvent.id, answers: result })
+  if (Object.keys(result).length) emit('submit', { askId: props.askEvent.id, answers: result })
 }
 
 onMounted(() => { initAnswers(); startTimer() })

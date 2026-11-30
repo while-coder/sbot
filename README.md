@@ -135,15 +135,13 @@ docker compose pull && docker compose up -d   # upgrade to latest image
 - **One-command deployment** — `npm install -g` or `docker run`, native cross-platform with no extra system dependencies
 - **Full Web UI management** — All configuration done in the browser, no manual file editing required
 - **Multiple LLM providers** — OpenAI, Anthropic Claude, Google Gemini, Ollama, and any OpenAI-compatible API (Azure OpenAI, Groq, Mistral, DeepSeek, etc.); automatic retry with exponential backoff on transient failures
-- **Agent modes** — Single for direct execution, ReAct for recursive task delegation, and ACP for external agents
-- **ACP agent support** — Agent Client Protocol integration with persistent and transient agent modes
+- **Agent modes** — Single for direct execution and ReAct for recursive task delegation
 - **Conversation compaction** — Automatic conversation summarization when token usage exceeds threshold, preserving continuity while reducing consumption
 - **Memory** — A background model distills durable knowledge after conversations idle, and relevant memories are supplied as context
 - **MCP tools** — Standard MCP protocol (stdio/SSE), connect to any MCP tool ecosystem; per-agent and global servers with auto-restart
 - **Multiple channels** — Web UI, Lark/Feishu, Slack, WeCom, WeChat, DingTalk, QQ (official bot), Tencent Yuanbao, OneBot (v11 reverse WebSocket), XiaoAI, REST API, WebSocket
 - **Command execution** — `exec_command` runs shell commands and scripts with optional startup input. Use `write_stdin` to read more output or stop a running command.
 - **Skills** — Prompt modules loaded from built-in, local, and agent-specific skill directories
-- **Agent Store** — Browse and install pre-packaged agents (model + prompt + tools + skills + MCP servers) from configurable sources
 - **Token usage tracking** — Per-model consumption statistics, model response caching with hit/miss metrics
 - **Unattended-session safety** — Configurable approval and ask timeouts on channels for autonomous operation
 - **Flexible config** — Global and per-session overrides from a single `settings.json`; customizable prompts with hot reload
@@ -152,4 +150,4 @@ docker compose pull && docker compose up -d   # upgrade to latest image
 
 ## Keywords
 
-`ai agent` `self-hosted` `llm server` `open source` `mcp` `acp` `model context protocol` `multi-agent` `react agent` `openai` `claude` `anthropic` `gemini` `ollama` `chatbot` `lark` `feishu` `onebot` `qq` `long-term memory` `typescript` `node.js`
+`ai agent` `self-hosted` `llm server` `open source` `mcp` `model context protocol` `multi-agent` `react agent` `openai` `claude` `anthropic` `gemini` `ollama` `chatbot` `lark` `feishu` `onebot` `qq` `long-term memory` `typescript` `node.js`

@@ -1,5 +1,5 @@
 import {
-  defineChannelPlugin, ChannelPluginContext, IChannelService, ConfigFieldType,
+  ASK_TOOL_NAME, defineChannelPlugin, ChannelPluginContext, IChannelService, ConfigFieldType,
   type MessageContent,
 } from "channel.base";
 import { LarkService, LarkReceiveIdType, LarkUserIdType, type LarkUserInfo, type LarkChatInfo, type LarkDomain } from "./LarkService";
@@ -24,6 +24,7 @@ const LARK_CHANNEL_PROMPT = `<channel-info name="lark">
 export const larkPlugin = defineChannelPlugin({
   type: "lark",
   label: "飞书 / Lark",
+  tools: [{ name: ASK_TOOL_NAME, label: "Ask the user" }],
   channelPrompt: LARK_CHANNEL_PROMPT,
 
   configSchema: {
@@ -81,7 +82,7 @@ export const larkPlugin = defineChannelPlugin({
           userAvatar: userInfo?.avatar?.avatar_origin,
           sessionAvatar: chatInfo?.avatar || '',
         });
-        await onTriggerAction(session, args);
+        await onTriggerAction(session, { ...args, extraInfo: buildLarkExtraInfo(userInfo, args.sessionId, '') });
       },
     });
     await service.registerEventDispatcher();

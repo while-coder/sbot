@@ -8,7 +8,7 @@ export {
 } from './ChannelPlugin';
 export { AbstractChatProvider } from './AbstractChatProvider';
 export {
-  AskQuestionType,
+  ASK_TOOL_NAME, AskQuestionType, createAskTool, parseAskToolParams, type AskAnswers,
   type AskToolParams, type AskQuestion, type AskResponse,
   type RadioQuestion, type CheckboxQuestion, type InputQuestion,
 } from './AskTool';

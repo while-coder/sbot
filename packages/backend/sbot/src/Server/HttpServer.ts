@@ -2,8 +2,6 @@ import express from 'express';
 import http from 'http';
 import path from 'path';
 import { config, isDev, envHttpPort } from '../Core/Config';
-import { ACPAgentPool } from '../Agent/ACPAgentPool';
-import { AgentStoreService } from '../AgentStore';
 import { LoggerService, log4js } from '../Core/LoggerService';
 import { database } from '../Core/Database';
 import { runtimeActivity } from 'scorpio.ai';
@@ -19,20 +17,16 @@ import { settingsRoutes } from './routes/settings';
 import { filesystemRoutes } from './routes/filesystem';
 import { mcpRoutes } from './routes/mcp';
 import { skillRoutes } from './routes/skills';
-import { agentStoreRoutes } from './routes/agentStore';
 import { promptRoutes } from './routes/prompts';
 import { dataRoutes } from './routes/data';
 import { memoryRoutes } from './routes/memories';
 import { userRoutes } from './routes/users';
 import { logRoutes } from './routes/logs';
 import { chatRoutes } from './routes/chat';
-import { registerFeatureLoopRoutes } from './routes/featureLoops';
-import { featureLoopService } from '../Agent/FeatureLoopService';
 
 const logger = LoggerService.getLogger('HttpServer.ts');
 
 class HttpServer {
-    private readonly agentStoreService = new AgentStoreService();
     private server?: http.Server;
     private shutdownPromise?: Promise<void>;
 
@@ -49,9 +43,7 @@ class HttpServer {
             const closeServer = this.server
                 ? new Promise<void>((resolve, reject) => this.server!.close(err => err ? reject(err) : resolve()))
                 : Promise.resolve();
-            await featureLoopService.stop();
             await runtimeActivity.waitForIdle();
-            await ACPAgentPool.getInstance().disposeAll();
             await channelManager.dispose();
             ptyService.dispose();
             await closeServer;
@@ -74,7 +66,6 @@ class HttpServer {
         // 环境变量端口覆盖（桌面启动器注入）优先；其次 dev 固定 5510 避开生产端口
         const port = envHttpPort() ?? (isDev ? 5510 : config.getHttpPort());
         const app = express();
-        app.use('/api/feature-loops', express.json({ limit: '400kb' }));
         app.use(express.json());
 
         // CORS
@@ -97,26 +88,23 @@ class HttpServer {
         const outgoingDir = config.getConfigPath('outgoing', true);
 
         const ctx: RouteContext = {
-            agentStoreService: this.agentStoreService,
             settingsWithAgents: () => this.settingsWithAgents(),
             shutdown: () => this.shutdown(),
         };
 
         // 注册顺序与原 HttpServer 内部 registerXxxRoutes 调用顺序保持一致；
-        // settings.ts 内部会再调用 agents.ts / acp.ts（settings → agents → acp → channels CRUD → sessions）。
+        // settings.ts 注册 agents、channels 和 sessions 的路由。
         systemRoutes.register(app, ctx);
         settingsRoutes.register(app, ctx);
         filesystemRoutes.register(app, ctx);
         mcpRoutes.register(app, ctx);
         skillRoutes.register(app, ctx);
-        agentStoreRoutes.register(app, ctx);
         promptRoutes.register(app, ctx);
         dataRoutes.register(app, ctx);
         memoryRoutes.register(app, ctx);
         logRoutes.register(app, ctx);
         userRoutes.register(app, ctx);
         chatRoutes.register(app, ctx);
-        registerFeatureLoopRoutes(app);
 
         app.get('/api/pty/shells', api(() => listShells()));
 

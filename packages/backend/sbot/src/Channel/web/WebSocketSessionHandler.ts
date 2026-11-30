@@ -13,6 +13,7 @@ export { WebChatEventType } from '@sbot/shared';
 export type { WebChatEvent } from '@sbot/shared';
 
 export class WebSocketSessionHandler extends ChannelSessionHandler {
+    override readonly supportsAsk = true;
 
     constructor(session: SessionService) {
         super(session);
@@ -82,7 +83,7 @@ export class WebSocketSessionHandler extends ChannelSessionHandler {
                 break;
             }
             case WsCommandType.Ask:
-                this.resolveAsk(msg.id, msg.answers);
+                await this.resolveAsk(msg.id, msg.answers);
                 break;
             case WsCommandType.Abort:
                 this.abort();

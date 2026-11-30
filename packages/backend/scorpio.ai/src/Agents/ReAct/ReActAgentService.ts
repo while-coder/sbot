@@ -134,7 +134,10 @@ export class ReActAgentService extends SingleAgentService {
 
   protected override async buildTools(ctx: AgentPluginContext, callback?: IAgentCallback, signal?: AbortSignal): Promise<AgentTool[]> {
     if (!callback) return [];
-    const { onMessage: _, onStreamMessage: _stream, steering: _parentSteering, ...subCallback } = callback;
+    const {
+      onMessage: _, onStreamMessage: _stream, steering: _parentSteering,
+      turnTools: _turnTools, pauseAfterMessage: _pause, resumeFromHistory: _resume, ...subCallback
+    } = callback;
 
     const runTask = async ({
       agentId, task, systemPrompt, contextMode, thinkId: resolvedThinkId, taskId: resolvedTaskId,

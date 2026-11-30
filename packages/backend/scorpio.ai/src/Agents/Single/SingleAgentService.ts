@@ -197,7 +197,7 @@ export class SingleAgentService extends AgentServiceBase {
      * ctx 统一排在首位（也是必需参数唯一能放的位置——不能跟在可选的 callback / signal 之后）。
      */
     protected async buildTools(ctx: AgentPluginContext, callback?: IAgentCallback, _signal?: AbortSignal): Promise<AgentTool[]> {
-        const tools: AgentTool[] = await this.toolService?.getAllTools() ?? [];
+        const tools: AgentTool[] = [...(callback?.turnTools ?? []), ...(await this.toolService?.getAllTools() ?? [])];
         if (this.plugins.length > 0) {
             tools.push(...await this.collectPluginTools(ctx));
         }
@@ -215,12 +215,7 @@ export class SingleAgentService extends AgentServiceBase {
         if (duplicates.size > 0) {
             this.logger?.warn(`检测到同名工具，已去重保留首个: ${[...duplicates].join(', ')}`);
         }
-        const deduped = callback?.toolNames
-            ? [...new Set(callback.toolNames)].flatMap(name => {
-                const tool = unique.get(name);
-                return tool ? [tool] : [];
-            })
-            : [...unique.values()];
+        const deduped = [...unique.values()];
 
         // maxTools：部分端点（豆包、Qwen 等）对工具数量有硬上限，超过即 400 无 body
         const maxTools = this.modelService.config.maxTools;
@@ -253,7 +248,7 @@ export class SingleAgentService extends AgentServiceBase {
         // 自动 compact：input_tokens 超过阈值时压缩早期消息
         // contextWindow：显式配置 > models.dev 目录 > 默认值
         const contextWindow = caps.contextWindow ?? DEFAULT_MAX_HISTORY_TOKENS;
-        if (this.compactor) {
+        if (this.compactor && !(callback?.resumeFromHistory && state.messages.length === 0)) {
             const allMessages = await this.saverService.getAllMessages();
             const savedTokens = parseInt(await this.saverService.getMetadata(METADATA_KEY_INPUT_TOKENS) ?? '0', 10);
             if (this.compactor.shouldCompact(savedTokens, allMessages, contextWindow)) {
@@ -672,10 +667,13 @@ export class SingleAgentService extends AgentServiceBase {
         // 将本次用户消息压入历史（模型不支持图片时先降级为文本说明，图片 part 再统一缩放）
         query = await this.degradeUnsupportedImages(query);
         query = await this.resizeImagesInContent(query);
-        await this.saverService.pushMessage({ role: MessageRole.Human, content: query });
+        if (!callback.resumeFromHistory) {
+            await this.saverService.pushMessage({ role: MessageRole.Human, content: query });
+        }
 
         const outputMessages: ChatMessage[] = [];
-        const conversation: ChatMessage[] = [{ role: MessageRole.Human, content: query }];
+        const conversation: ChatMessage[] = callback.resumeFromHistory
+            ? [] : [{ role: MessageRole.Human, content: query }];
         // 本轮插件上下文造一份，贯穿 prompt / 工具 / turn 末尾三个钩子，保证各钩子看到同一份 query。
         const ctx = this.buildPluginContext(await resolveMessageAttachments(query, false));
 
@@ -719,6 +717,8 @@ export class SingleAgentService extends AgentServiceBase {
                     const messages: ChatMessage[] = (nodeOutput as any).messages || [];
 
                     for (const message of messages) {
+                        const pause = message.role === MessageRole.AI && callback.pauseAfterMessage?.(message);
+                        if (pause) callback.steering?.close();
                         outputMessages.push(message);
                         conversation.push(message);
                         // 压入历史：从 additional_kwargs 中取出 thinkId / taskId 作为独立参数，不存入消息体
@@ -741,6 +741,7 @@ export class SingleAgentService extends AgentServiceBase {
                                 if (taskId) delete message.additional_kwargs.taskId;
                             }
                         }
+                        if (pause) return outputMessages;
                     }
                 }
                 // tools node 的补偿消息已全部写入 saver，配对完整后再抛出

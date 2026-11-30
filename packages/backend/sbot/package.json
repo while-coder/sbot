@@ -39,7 +39,6 @@
     "agent.memory": "workspace:*",
     "agent.scratchpad": "workspace:*",
     "agent.skill": "workspace:*",
-    "axios": "catalog:",
     "channel.base": "workspace:*",
     "channel.dingtalk": "workspace:*",
     "channel.lark": "workspace:*",

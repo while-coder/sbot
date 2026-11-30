@@ -1,6 +1,6 @@
 ---
 name: config-guide
-description: "用于查看、解释、新增或修改 sbot 运行时配置时使用，覆盖 ~/.sbot 下的 settings、models、savers、memoryProfiles、channels、agents、MCP、skills、agent store、profiles、plugins，以及配置字段归属和安全修改路径。仅在问题涉及 sbot 配置、配置文件、配置 API 或配置目录时触发；单纯查看聊天、会话内容、日志或实现细节时不要触发。"
+description: "用于查看、解释、新增或修改 sbot 运行时配置时使用，覆盖 ~/.sbot 下的 settings、models、savers、memoryProfiles、channels、agents、MCP、skills、profiles、plugins，以及配置字段归属和安全修改路径。仅在问题涉及 sbot 配置、配置文件、配置 API 或配置目录时触发；单纯查看聊天、会话内容、日志或实现细节时不要触发。"
 ---
 
 # sbot 配置指南
@@ -27,8 +27,7 @@ sbot 运行时配置目录是 `~/.sbot/`。处理配置问题时只需要围绕�
 | `settings.json.example` | 启动时覆盖生成的示例，不要改 |
 | `mcp.json` | 全局 MCP，保存格式固定为 `{ "mcpServers": ... }` |
 | `agents/<id>/agent.json` | Agent 配置主体，不含 `systemPrompt` |
-| `agents/<id>/system-prompt.md` | 非 ACP Agent 的真实 system prompt |
-| `agents/<id>/.store.json` | AgentStore 安装来源，普通配置修改不要手写 |
+| `agents/<id>/system-prompt.md` | Agent 的 system prompt |
 | `agents/<id>/mcp.json` | Agent 专属 MCP |
 | `agents/<id>/skills/` | Agent 专属 skills |
 | `skills/` | 用户全局 skills |
@@ -43,7 +42,7 @@ sbot 运行时配置目录是 `~/.sbot/`。处理配置问题时只需要围绕�
 
 `settings.json` 加载时只保留白名单字段；多余字段会被删除并回写。白名单：
 
-`httpPort`, `httpUrl`, `autoApproveTools`, `autoApproveAllTools`, `startupCommands`, `checkUpdateTime`, `maxImageSize`, `contextFileNames`, `models`, `savers`, `memoryProfiles`, `channels`, `plugins`, `agentSources`
+`httpPort`, `httpUrl`, `autoApproveTools`, `autoApproveAllTools`, `startupCommands`, `checkUpdateTime`, `maxImageSize`, `contextFileNames`, `models`, `savers`, `memoryProfiles`, `channels`, `plugins`
 
 先用 `GET /api/settings` 读取总览；响应会包含 settings 和从 `agents/` 目录动态注入的 Agent 列表。挑选模型 ID 时用 `POST /api/models/available`，不要只靠记忆填写 provider 的模型名。
 
@@ -60,7 +59,6 @@ sbot 运行时配置目录是 `~/.sbot/`。处理配置问题时只需要围绕�
 | `savers` | `Record<UUID, { name, type }>`，`type=file/sqlite/memory` | `/api/settings/savers` |
 | `memoryProfiles` | 长期记忆模板，含 `enabled`, `writerModel`, 可选 `selectorModel`, prompt 文件 | `/api/settings/memoryProfiles` |
 | `channels` | channel 默认配置；内置 `web` 固定存在 | `/api/settings/channels` |
-| `agentSources` | AgentStore 源列表 | `/api/agent-store/*` |
 | `plugins` | 额外 channel plugin 包名或路径；另会扫描 `~/.sbot/plugins/*/index.js` | 通常需改文件或对应 UI |
 
 `models`、`savers`、`memoryProfiles` 的 key 应是 UUID。`channels` 是 channelId，`POST /api/settings/channels` 会生成 UUID，内置 Web channel 使用固定 id `web`。
@@ -94,7 +92,6 @@ Agent 不写在 `settings.json`。每个 Agent 是 `~/.sbot/agents/<id>/` 目录
 agents/<id>/
   agent.json
   system-prompt.md
-  .store.json
   mcp.json
   skills/
 ```
@@ -117,13 +114,10 @@ DELETE /api/agents/:id
 | --- | --- |
 | `single` | `name`, `type`, `model`, `systemPrompt`, `compactModel?`, `mcp?`, `mcpExclude?`, `mcpParams?`, `skills?`, `modelCallTimeout?`, `autoApprove*?`, `tags?` |
 | `react` | single 工具字段 + `agents: { id, desc }[]`，其中 `id` 指向其他 Agent |
-| `acp` | `name`, `type`, `command`, `args?`, `env?`, `sessionMode?`, `initTimeout?`, `autoApprove*?`, `tags?` |
 
 旧 `generative` 配置需要先选择仍受支持的模式，再按该模式配置字段。迁移到 `single` 后应验证模型的流式调用与多模态输出。
 
-`systemPrompt` 是 API 字段，但文件真源是 `system-prompt.md`。保存 Agent 时后端会把 `systemPrompt` 从 `agent.json` 拆出去；直接把 `systemPrompt` 塞进 `agent.json` 会在下次保存时消失。ACP 读取时不合并 prompt。
-
-`.store.json` 是 AgentStore 元数据；除非在修复安装来源，否则不要直接改。
+`systemPrompt` 是 API 字段，但文件真源是 `system-prompt.md`。保存 Agent 时后端会把 `systemPrompt` 从 `agent.json` 拆出去；直接把 `systemPrompt` 塞进 `agent.json` 会在下次保存时消失。
 
 ## MCP
 
@@ -250,20 +244,6 @@ DELETE /api/settings/memoryProfiles/:id
 
 `enabled: false` 表示引用可以存在，但运行时不启用。`memoryProfiles.writerModel` 必须指向 `models` 中的 UUID；可选的 `selectorModel` 用于低成本目录筛选，不设置时复用 `writerModel`。频道仍只引用一个 memoryProfile；同一个 MemoryService 会同时读取全局记忆和当前 workPath 记忆，项目内容不会进入其他 workPath。未配置 workPath 的会话（包括普通 Web 对话）统一使用 `~/.sbot/workspace` 作为默认记忆工作区。
 
-## AgentStore
-
-AgentStore 源和安装：
-
-```http
-GET  /api/agent-store/list
-POST /api/agent-store/add
-POST /api/agent-store/remove
-POST /api/agent-store/install
-GET  /api/agent-store/export?id=<agentId>
-```
-
-安装 AgentStore 包会写入 Agent 目录并生成 `.store.json`。
-
 ## 直接写文件时的检查清单
 
 仅在 API 不可用或用户明确要求时使用：
@@ -284,7 +264,7 @@ GET  /api/agent-store/export?id=<agentId>
 | `settings.json` 字段重启后消失 | 字段不在白名单 |
 | 改了 JSON 但行为没变 | 绕过 API，内存缓存或 channel/MCP/skill 缓存未刷新 |
 | 创建 Agent 报 `Invalid id` | id 含空白/路径非法字符，或首尾是 `-_.` |
-| Agent prompt 为空 | `system-prompt.md` 缺失，或 ACP 模式不会合并 prompt |
+| Agent prompt 为空 | 检查 `system-prompt.md` |
 | MCP 工具没刷新 | 全局 MCP 未走 `/api/mcp`，或 Agent 专属 MCP 需要重建对应 Agent |
 | memory 没启用 | profile 不存在、`enabled=false`，或 model 引用无效 |
 | Web channel 删除后又出现 | `ensureWebChannel()` 会自动补回 |

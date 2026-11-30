@@ -1,5 +1,4 @@
 import express from 'express';
-import axios from 'axios';
 import fs from 'fs';
 import path from 'path';
 import { Op } from 'sequelize';
@@ -9,7 +8,7 @@ import { refreshGlobalSkillService } from '../../Agent/GlobalSkillService';
 import { refreshGlobalAgentToolService } from '../../Agent/GlobalAgentToolService';
 import { database, type UsageLogRow } from '../../Core/Database';
 import { channelDataService } from '../../Session/ChannelDataService';
-import { api, throwBad } from '../../utils';
+import { api } from '../../utils';
 import type { RouteContext } from './types';
 import { setProcessExitReason } from '../../Cli/ProcessLog';
 
@@ -108,17 +107,6 @@ export class SystemRoutes {
         app.post('/api/admin/cleanup-orphans', api(async req => {
             const apply = req.query.apply === '1' || req.body?.apply === true;
             return channelDataService.cleanupOrphans({ dryRun: !apply });
-        }));
-
-        app.get('/api/proxy', api(async (req, res) => {
-            const url = req.query.url as string | undefined;
-            if (!url?.trim()) throwBad('Missing url');
-            const upstream = await axios.get(url!.trim(), { responseType: 'stream', timeout: 15000 });
-            const headers = upstream.headers;
-            if (headers['content-type']) res.setHeader('Content-Type', String(headers['content-type']));
-            if (headers['content-length']) res.setHeader('Content-Length', String(headers['content-length']));
-            res.status(upstream.status);
-            upstream.data.pipe(res);
         }));
 
         // Token 用量总览：一次返回汇总、趋势、维度明细和筛选项。

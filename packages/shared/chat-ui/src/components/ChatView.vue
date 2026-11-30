@@ -65,6 +65,7 @@ const commands          = ref<CommandInfo[]>([])
 
 /** Monotonic counter to discard stale async loads when switching sessions quickly. */
 let loadGeneration = 0
+let askRevision = 0
 
 // ── Refs ──
 
@@ -182,6 +183,7 @@ function handleEvent(evt: ChatEvent) {
   switch (evt.type) {
     case ChatEventType.ConnectionStatus:
       if (!evt.online) resetStreamState()
+      else if (activeProfileId.value) void restoreSessionStatus(loadGeneration)
       break
     case ChatEventType.Human:
       isStreaming.value = true
@@ -211,15 +213,19 @@ function handleEvent(evt: ChatEvent) {
       if (pendingToolCall.value?.approvalId === evt.data.id) pendingToolCall.value = null
       break
     case ChatEventType.Ask:
+      askRevision++
       pendingAsk.value = evt.data
       break
     case ChatEventType.AskDone:
-      if (pendingAsk.value?.id === evt.data.id) pendingAsk.value = null
+      if (pendingAsk.value?.id === evt.data.id) {
+        askRevision++
+        pendingAsk.value = null
+        isStreaming.value = true
+      }
       break
     case ChatEventType.Done:
       pendingSteers.value = 0
       pendingToolCall.value = null
-      pendingAsk.value = null
       isStreaming.value = false
       loadUsage()
       break
@@ -230,7 +236,12 @@ function handleEvent(evt: ChatEvent) {
         kind: MessageKind.Exception,
       })
       if (evt.data.steeringRejected) pendingSteers.value = Math.max(0, pendingSteers.value - 1)
-      else resetStreamState()
+      else {
+        const ask = pendingAsk.value
+        resetStreamState()
+        pendingAsk.value = ask
+        if (!ask && activeProfileId.value) void restoreSessionStatus(loadGeneration)
+      }
       break
     case ChatEventType.Usage:
       usage.value = mergeUsage(usage.value, evt.data)
@@ -516,11 +527,13 @@ async function loadUsage(gen = ++loadGeneration) {
 async function restoreSessionStatus(gen = ++loadGeneration) {
   const id = activeProfileId.value
   if (!id) return
+  const revision = askRevision
   try {
     const status = await props.transport.getSessionStatus(id)
-    if (gen !== loadGeneration) return
+    if (gen !== loadGeneration || revision !== askRevision) return
+    pendingAsk.value = status?.pendingAsk ?? null
     if (!status) { isStreaming.value = false; return }
-    isStreaming.value = true
+    isStreaming.value = !status.pendingAsk
     if (status.pendingApproval) {
       pendingToolCall.value = {
         approvalId: status.pendingApproval.id,
@@ -530,7 +543,6 @@ async function restoreSessionStatus(gen = ++loadGeneration) {
         timeoutValue: status.pendingApproval.timeoutValue,
       }
     }
-    if (status.pendingAsk) pendingAsk.value = status.pendingAsk
   } catch (e) {
     console.error('[ChatView] restoreSessionStatus', e)
   }
@@ -673,7 +685,6 @@ function onApprove(payload: ToolApprovalPayload) {
 function onAnswer(payload: AskAnswerPayload) {
   const id = activeProfileId.value
   if (!id) return
-  pendingAsk.value = null
   props.transport.answerAsk(id, payload)
 }
 

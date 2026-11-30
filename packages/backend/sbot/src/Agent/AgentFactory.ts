@@ -1,8 +1,7 @@
 import {
     AgentServiceBase, SingleAgentService,
-    TransientACPAgentService, PersistentACPAgentService, T_ACPCommand, T_ACPArgs, T_ACPEnv, T_ACPWorkPath, T_ACPInitTimeout,
     IModelService,
-    IAgentSaverService, AgentMemorySaver, ILoggerService,
+    IAgentSaverService, AgentMemorySaver,
     ConversationCompactor, IConversationCompactor, T_SummaryModelService,
     T_CompactPromptTemplate, T_PostCompactMessageTemplate, T_PostCompactContinuation,
     T_ToolOverflowDir,
@@ -23,11 +22,10 @@ import {
 } from "agent.skill";
 import path from "path";
 import { type AgentTool } from "scorpio.ai";
-import { config, AgentMode, ACPSessionMode, assertAgentModeAvailable, ToolAgentEntry, SingleAgentEntry, ReactAgentEntry, ACPAgentEntry } from "../Core/Config";
+import { config, AgentMode, assertAgentModeAvailable, SingleAgentEntry, ReactAgentEntry } from "../Core/Config";
 import { loadPrompt } from "../Core/PromptLoader";
 import { createBuiltinCommandTools, globalAgentToolService, BuiltinProvider } from "./GlobalAgentToolService";
 import { globalSkillService, getSkillsDirsMap } from "./GlobalSkillService";
-import { ACPAgentPool } from "./ACPAgentPool";
 
 
 export interface AgentCreateOptions {
@@ -43,7 +41,7 @@ export interface AgentCreateOptions {
     dbSessionId: string;
     /** 动态注册到 Agent 的工具列表 */
     agentTools?: AgentTool[];
-    /** Agent 文件操作根目录（ACP 模式作为 cwd 传给外部 agent） */
+    /** Agent 文件操作根目录 */
     workPath?: string;
     /** 关闭工作目录 .skills/ 子目录下 skill 的自动导入 */
     disableWorkspaceSkills?: boolean;
@@ -63,22 +61,15 @@ export class AgentFactory {
         assertAgentModeAvailable(agentId, agentEntry.type);
 
         if (!container.isRegistered(IAgentSaverService)) container.registerSingleton(IAgentSaverService, AgentMemorySaver);
-        const agentType = agentEntry.type || AgentMode.Single;
-
-        if (agentType === AgentMode.ACP) {
-            return this.createACP(container, agentEntry as ACPAgentEntry, options);
-        }
-
-        const toolEntry = agentEntry as ToolAgentEntry;
         const workspaceSkillPath = options.disableWorkspaceSkills ? undefined : options.workPath;
         const workspaceMcpPath = options.disableWorkspaceMcp ? undefined : options.workPath;
-        const toolService = this.registerToolService(container, agentId, options.dbSessionId, toolEntry.mcp, toolEntry.mcpParams, agentTools, toolEntry.mcpExclude, workspaceMcpPath, options.workPath);
+        const toolService = this.registerToolService(container, agentId, options.dbSessionId, agentEntry.mcp, agentEntry.mcpParams, agentTools, agentEntry.mcpExclude, workspaceMcpPath, options.workPath);
         if (toolService.getProviderNames().includes(BuiltinProvider.Command)) {
-            await this.registerSkillService(container, agentId, toolEntry.skills, workspaceSkillPath, toolEntry.skillsExclude);
+            await this.registerSkillService(container, agentId, agentEntry.skills, workspaceSkillPath, agentEntry.skillsExclude);
         }
 
         const systemPrompts = [...extraPrompts];
-        if (toolEntry.systemPrompt) systemPrompts.push(toolEntry.systemPrompt);
+        if (agentEntry.systemPrompt) systemPrompts.push(agentEntry.systemPrompt);
 
         if (dynamicPrompts && dynamicPrompts.length > 0) {
             container.registerInstance(T_DynamicSystemPrompts, dynamicPrompts);
@@ -97,14 +88,9 @@ export class AgentFactory {
                 disableWorkspaceMcp: options.disableWorkspaceMcp,
             });
 
-        switch (agentType) {
-            case AgentMode.ReAct:
-                return this.createReAct(container, agentEntry as ReactAgentEntry, systemPrompts, createAgentFn, options.workPath);
-
-            case AgentMode.Single:
-            default:
-                return this.createSingle(container, agentEntry as SingleAgentEntry, systemPrompts);
-        }
+        return agentEntry.type === AgentMode.ReAct
+            ? this.createReAct(container, agentEntry, systemPrompts, createAgentFn, options.workPath)
+            : this.createSingle(container, agentEntry, systemPrompts);
     }
 
     private static async registerSkillService(
@@ -278,48 +264,5 @@ export class AgentFactory {
             ...(entry.modelCallTimeout != null && { [T_ModelCallTimeout]: entry.modelCallTimeout * 1000 }),
         });
         return container.resolve(ReActAgentService);
-    }
-
-    /**
-     * 创建 ACP Agent（通过 ACP 协议委派给外部编码 Agent）
-     */
-    private static async createACP(
-        container: ServiceContainer,
-        entry: ACPAgentEntry,
-        options: AgentCreateOptions,
-    ): Promise<AgentServiceBase> {
-        const workPath = options.workPath ?? process.cwd();
-        const sessionMode = entry.sessionMode ?? ACPSessionMode.Persistent;
-        const initTimeoutMs = (entry.initTimeout ?? 0) * 1000;
-        const acpArgs = {
-            [T_ACPCommand]: entry.command,
-            [T_ACPArgs]: entry.args ?? [],
-            [T_ACPWorkPath]: workPath,
-            [T_ACPInitTimeout]: initTimeoutMs,
-            ...(entry.env && { [T_ACPEnv]: entry.env }),
-        };
-
-        if (sessionMode === ACPSessionMode.Persistent) {
-            const pool = ACPAgentPool.getInstance();
-            const key = `${options.agentId}:${options.dbSessionId}`;
-            const agentName = entry.name ?? options.agentId;
-            const configHash = JSON.stringify({ command: entry.command, args: entry.args ?? [], env: entry.env ?? {}, workPath, initTimeout: initTimeoutMs });
-
-            const cached = await pool.tryGet(key, configHash);
-            if (cached) return cached;
-
-            const sub = new ServiceContainer();
-            if (container.isRegistered(ILoggerService))
-                sub.registerInstance(ILoggerService, container.resolve(ILoggerService));
-            if (container.isRegistered(IAgentSaverService))
-                sub.registerInstance(IAgentSaverService, container.resolve(IAgentSaverService));
-            sub.registerWithArgs(PersistentACPAgentService, acpArgs);
-            const instance = sub.resolve<PersistentACPAgentService>(PersistentACPAgentService);
-            pool.put(key, instance, { agentId: options.agentId, agentName, dbSessionId: options.dbSessionId, configHash });
-            return instance;
-        }
-
-        container.registerWithArgs(TransientACPAgentService, acpArgs);
-        return container.resolve(TransientACPAgentService);
     }
 }

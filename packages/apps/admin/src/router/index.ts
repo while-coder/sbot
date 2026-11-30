@@ -12,15 +12,12 @@ const routes = [
   { path: '/models', component: () => import('@/views/models/ModelsView.vue') },
   // 智能体
   { path: '/agents', component: () => import('@/views/agents/AgentsView.vue') },
-  { path: '/agent-store', component: () => import('@/views/agents/AgentStoreView.vue') },
   { path: '/savers', component: () => import('@/views/savers/SaversView.vue') },
   { path: '/memory-profiles', component: () => import('@/views/automation/MemoryProfilesView.vue') },
-  { path: '/feature-loops', component: () => import('@/views/automation/FeatureLoopsView.vue') },
   { path: '/mcp', component: () => import('@/views/runtime/McpView.vue') },
   { path: '/skills', component: () => import('@/views/runtime/SkillsView.vue') },
   { path: '/prompts', component: () => import('@/views/runtime/PromptsView.vue') },
   // 管理
-  { path: '/processes', component: () => import('@/views/admin/ProcessesView.vue') },
   { path: '/explorer', component: () => import('@/views/admin/ExplorerView.vue') },
   { path: '/logs', component: () => import('@/views/admin/LogsView.vue') },
   { path: '/token-usage', component: () => import('@/views/admin/TokenUsageView.vue') },

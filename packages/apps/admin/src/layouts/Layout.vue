@@ -76,7 +76,6 @@ const menuGroups = computed(() => [
     id: 'tasks',
     group: t('nav.group_tasks'),
     items: [
-      { label: t('nav.feature_loops'), key: '/feature-loops' },
       { label: t('nav.memory_profiles'), key: '/memory-profiles' },
     ],
   },
@@ -84,7 +83,6 @@ const menuGroups = computed(() => [
     id: 'monitor',
     group: t('nav.group_monitor'),
     items: [
-      { label: t('nav.processes'), key: '/processes' },
       { label: t('nav.token_usage'), key: '/token-usage' },
     ],
   },
@@ -108,7 +106,6 @@ const menuGroups = computed(() => [
     group: t('nav.group_agents'),
     items: [
       { label: t('nav.agents'), key: '/agents' },
-      { label: t('nav.agent_store'), key: '/agent-store' },
     ],
   },
   {
