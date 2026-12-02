@@ -9,6 +9,7 @@ import { ILoggerService } from "../../Logger";
 import { normalizeToMCPResult, truncateMCPToolResult, MCPContentType } from '../../Tools';
 import { AgentServiceBase, GraphNodeType, ToolApproval, IAgentCallback, AgentCancelledError, DEFAULT_MAX_HISTORY_TOKENS, ChatMessage, ChatToolCall, MessageRole, type TokenUsage, type OnCreateThinkFn } from "../AgentServiceBase";
 import { IAgentPlugin, AgentPluginPromptKind, type AgentPluginContext, type AgentTurn } from "../Plugins";
+import { UPDATE_PLAN_PROMPT, updatePlanTool } from '../UpdatePlanTool';
 import { contentToString, truncateForLog, normalizeMessageForModel } from "../../Utils/contentUtils";
 import { resolveMessageAttachments } from "../../Utils/messageAttachments";
 import { v4 as uuidv4 } from "uuid";
@@ -172,9 +173,10 @@ export class SingleAgentService extends AgentServiceBase {
      *
      * ctx 统一排在首位，与 buildTools / collectPlugin* / notifyPluginsTurnCompleted 一致。
      */
-    protected async buildSystemMessage(ctx: AgentPluginContext, _query: MessageContent): Promise<ChatMessage | undefined> {
+    protected async buildSystemMessage(ctx: AgentPluginContext, _query: MessageContent, callback?: IAgentCallback): Promise<ChatMessage | undefined> {
         // ── 静态部分（跨请求不变，可被 prompt caching 缓存） ──
         const staticParts: string[] = [...this.staticSystemPrompts];
+        if (this.canUseUpdatePlan(callback)) staticParts.unshift(UPDATE_PLAN_PROMPT);
         staticParts.push(...await this.collectPluginPrompts(AgentPluginPromptKind.Static, ctx));
 
         // ── 动态部分（每次请求可能变化） ──
@@ -190,6 +192,12 @@ export class SingleAgentService extends AgentServiceBase {
         return { role: MessageRole.System, content: contentBlocks };
     }
 
+    private canUseUpdatePlan(callback?: IAgentCallback): boolean {
+        if (!callback?.supportsTaskPlan || this.modelService.getLLMInfo().toolCall === false) return false;
+        const maxTools = this.modelService.config.maxTools;
+        return maxTools == null || maxTools > (callback.turnTools?.length ?? 0);
+    }
+
     /**
      * 构建本轮所有可用工具（toolService + 能力插件）
      *
@@ -197,7 +205,11 @@ export class SingleAgentService extends AgentServiceBase {
      * ctx 统一排在首位（也是必需参数唯一能放的位置——不能跟在可选的 callback / signal 之后）。
      */
     protected async buildTools(ctx: AgentPluginContext, callback?: IAgentCallback, _signal?: AbortSignal): Promise<AgentTool[]> {
-        const tools: AgentTool[] = [...(callback?.turnTools ?? []), ...(await this.toolService?.getAllTools() ?? [])];
+        const tools: AgentTool[] = [
+            ...(callback?.turnTools ?? []),
+            ...(this.canUseUpdatePlan(callback) ? [updatePlanTool] : []),
+            ...(await this.toolService?.getAllTools() ?? []),
+        ];
         if (this.plugins.length > 0) {
             tools.push(...await this.collectPluginTools(ctx));
         }
@@ -438,7 +450,7 @@ export class SingleAgentService extends AgentServiceBase {
 
             // 审批：串行 await（全局交互队列把跨 agent 的审批序列化，用户逐个点击）
             let approval: ToolApproval | undefined;
-            if (callback?.executeTool && !this.isInternalTool(toolCall.name)) {
+            if (callback?.executeTool && toolMap.get(toolCall.name) !== updatePlanTool && !this.isInternalTool(toolCall.name)) {
                 const steering = callback.steering;
                 const interrupt = steering ? new AbortController() : undefined;
                 const unwatch = interrupt ? steering?.watchInterruptibleStep(interrupt) : undefined;
@@ -679,7 +691,7 @@ export class SingleAgentService extends AgentServiceBase {
 
         try {
             const [systemMessage, tools] = await Promise.all([
-                this.buildSystemMessage(ctx, query),
+                this.buildSystemMessage(ctx, query, callback),
                 this.buildTools(ctx, callback, signal),
             ]);
 

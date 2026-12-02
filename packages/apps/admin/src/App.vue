@@ -20,16 +20,17 @@ const logoUrl = import.meta.env.BASE_URL + 'logo.svg'
         <RouterLink class="admin-nav-link" :to="{ name: 'chat' }" exact-active-class="active">
           {{ t('nav.chat') }}
         </RouterLink>
-        <RouterLink
-          class="admin-nav-link"
-          :class="{ active: route.meta.section === 'settings' }"
-          :aria-current="route.meta.section === 'settings' ? 'true' : undefined"
-          :to="{ name: 'settings' }"
-        >
-          {{ t('nav.open_settings') }}
-        </RouterLink>
+        <div class="admin-settings-nav" :class="{ active: route.meta.section === 'settings' }">
+          <RouterLink
+            class="admin-nav-link"
+            :aria-current="route.meta.section === 'settings' ? 'true' : undefined"
+            :to="{ name: 'settings' }"
+          >
+            {{ t('nav.open_settings') }}
+          </RouterLink>
+          <div id="admin-sidebar-toggle-slot"></div>
+        </div>
       </nav>
-      <div id="admin-sidebar-toggle-slot"></div>
       <AdminHeaderActions />
     </header>
     <div class="admin-content">
@@ -79,6 +80,9 @@ body {
   font-weight: 700;
 }
 .admin-nav-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
   padding: 7px 12px;
   border-radius: var(--sui-radius-md);
   color: var(--sui-fg-secondary);
@@ -91,11 +95,17 @@ body {
   background: var(--sui-bg-hover);
   color: var(--sui-fg);
 }
-.admin-nav-link.active {
+.admin-nav-link.active,
+.admin-settings-nav.active {
   background: var(--sui-bg-active);
   color: var(--sui-fg);
 }
-#admin-sidebar-toggle-slot { display: contents; }
+.admin-settings-nav {
+  display: flex;
+  border-radius: var(--sui-radius-md);
+}
+.admin-settings-nav.active .admin-nav-link { color: inherit; }
+#admin-sidebar-toggle-slot { display: flex; }
 .admin-content {
   flex: 1;
   min-height: 0;

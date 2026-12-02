@@ -533,11 +533,11 @@ defineExpose({ open })
         </SFormItem>
         <SFormSection :title="t('mcp.headers_section')">
           <div v-for="(row, i) in headerRows" :key="i" style="display:flex;gap:8px;margin-bottom:6px">
-            <SInput v-model:value="row.key" placeholder="Key" size="small" style="flex:1" />
-            <SInput v-model:value="row.value" placeholder="Value" size="small" style="flex:2" />
+            <SInput v-model:value="row.key" :placeholder="t('common.key')" size="small" style="flex:1" />
+            <SInput v-model:value="row.value" :placeholder="t('common.value')" size="small" style="flex:2" />
             <SButton type="error" size="small" @click="headerRows.splice(i,1)">×</SButton>
           </div>
-          <SButton type="outline" size="small" @click="headerRows.push({key:'',value:''})">+ Header</SButton>
+          <SButton type="outline" size="small" @click="headerRows.push({key:'',value:''})">{{ t('mcp.add_header') }}</SButton>
         </SFormSection>
       </template>
       <template v-else>
@@ -553,20 +553,20 @@ defineExpose({ open })
         </SFormSection>
         <SFormSection :title="t('mcp.env_section')">
           <div v-for="(row, i) in envRows" :key="i" style="display:flex;gap:8px;margin-bottom:6px">
-            <SInput v-model:value="row.key" placeholder="Key" size="small" style="flex:1" />
-            <SInput v-model:value="row.value" placeholder="Value" size="small" style="flex:2" />
+            <SInput v-model:value="row.key" :placeholder="t('common.key')" size="small" style="flex:1" />
+            <SInput v-model:value="row.value" :placeholder="t('common.value')" size="small" style="flex:2" />
             <SButton type="error" size="small" @click="envRows.splice(i,1)">×</SButton>
           </div>
-          <SButton type="outline" size="small" @click="envRows.push({key:'',value:''})">+ Env</SButton>
+          <SButton type="outline" size="small" @click="envRows.push({key:'',value:''})">{{ t('mcp.add_env') }}</SButton>
         </SFormSection>
         <SFormItem :label="t('mcp.cwd_label')">
           <SInput v-model:value="form.cwd" :placeholder="t('mcp.cwd_placeholder')" />
         </SFormItem>
       </template>
       <SFormItem :label="t('common.description')">
-        <SInput v-model:value="form.description" placeholder="服务描述（可选）" />
+        <SInput v-model:value="form.description" :placeholder="t('mcp.description_placeholder')" />
       </SFormItem>
-      <SFormSection title="高级设置">
+      <SFormSection :title="t('mcp.advanced_settings')">
         <SFormItem :label="t('mcp.tool_timeout')">
           <SInput v-model:value="form.toolTimeout" type="number" :placeholder="t('mcp.timeout_placeholder')" />
         </SFormItem>
@@ -584,8 +584,8 @@ defineExpose({ open })
         {{ t('agents.mcp_params_hint') }}
       </div>
       <div v-for="(row, i) in paramsRows" :key="i" style="display:flex;gap:8px;margin-bottom:6px">
-        <SInput v-model:value="row.key" placeholder="Key" size="small" style="flex:1" />
-        <SInput v-model:value="row.value" placeholder="Value" size="small" style="flex:2" />
+        <SInput v-model:value="row.key" :placeholder="t('common.key')" size="small" style="flex:1" />
+        <SInput v-model:value="row.value" :placeholder="t('common.value')" size="small" style="flex:2" />
         <SButton type="error" size="small" @click="paramsRows.splice(i,1)">×</SButton>
       </div>
       <SButton type="outline" size="small" @click="paramsRows.push({key:'',value:''})">{{ t('agents.mcp_params_add') }}</SButton>

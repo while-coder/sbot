@@ -273,15 +273,15 @@ function tabsForAgent(id: string): { key: 'config' | 'skills' | 'mcp'; label: st
 
 const skillCols = computed<EntityTableColumn[]>(() => [
   { key: 'name',   label: t('common.name'),  primary: true, ellipsis: true },
-  { key: 'source', label: '来源',             width: '80px' },
-  { key: 'desc',   label: '描述',             ellipsis: true },
+  { key: 'source', label: t('common.source'), width: '80px' },
+  { key: 'desc',   label: t('common.description'), ellipsis: true },
   { key: 'ops',    label: t('common.ops'),   ops: true, width: '90px' },
 ])
 
 const mcpCols = computed<EntityTableColumn[]>(() => [
   { key: 'name',   label: t('common.name'),       primary: true, ellipsis: true },
-  { key: 'source', label: '来源',                  width: '80px' },
-  { key: 'desc',   label: '描述',                  ellipsis: true },
+  { key: 'source', label: t('common.source'),     width: '80px' },
+  { key: 'desc',   label: t('common.description'), ellipsis: true },
   { key: 'addr',   label: t('mcp.address_col'),   width: '200px', ellipsis: true },
   { key: 'ops',    label: t('common.ops'),        ops: true, width: '180px' },
 ])
@@ -558,8 +558,8 @@ async function saveMcpParams() {
     <SModal v-model:show="showParamsModal" :title="t('agents.mcp_params_title', { name: paramsMcpId })" width="md">
       <div class="params-hint">{{ t('agents.mcp_params_hint') }}</div>
       <div v-for="(row, i) in paramsRows" :key="i" class="params-row">
-        <SInput v-model:value="row.key" placeholder="Key" size="small" style="flex:1" />
-        <SInput v-model:value="row.value" placeholder="Value" size="small" style="flex:2" />
+        <SInput v-model:value="row.key" :placeholder="t('common.key')" size="small" style="flex:1" />
+        <SInput v-model:value="row.value" :placeholder="t('common.value')" size="small" style="flex:2" />
         <SButton type="error" size="small" @click="paramsRows.splice(i,1)">×</SButton>
       </div>
       <SButton type="outline" size="small" @click="paramsRows.push({key:'',value:''})">{{ t('agents.mcp_params_add') }}</SButton>

@@ -52,6 +52,8 @@ export type OnCreateThinkFn = (taskId?: string) => Promise<void>;
 export interface IAgentCallback {
     steering?: TurnSteering;
     turnTools?: readonly AgentTool[];
+    /** The caller can display task plan updates for the main conversation. */
+    supportsTaskPlan?: boolean;
     /** Pause after saving the model message, before executing any of its tool calls. */
     pauseAfterMessage?(message: ChatMessage): boolean;
     /** Start from history after the caller has saved the pending tool results. */

@@ -1,5 +1,5 @@
 import { ASK_TOOL_NAME, createAskTool, type ProcessAIHandler } from "channel.base";
-import { MessageRole, ToolApproval, TurnSteering, type TokenUsage, type ChatMessage, type MessageContent, saveMessageAttachments, displayMessageAttachments } from "scorpio.ai";
+import { MessageRole, ToolApproval, TurnSteering, UPDATE_PLAN_TOOL_NAME, type TokenUsage, type ChatMessage, type MessageContent, saveMessageAttachments, displayMessageAttachments } from "scorpio.ai";
 import { channelDataService } from "../Session/ChannelDataService";
 import { config } from "../Core/Config";
 import { buildExecuteTool } from "./buildExecuteTool";
@@ -54,6 +54,7 @@ export function createProcessAIHandler(): ProcessAIHandler {
         sessionHandler.askTimeoutMessage = askTimeoutMessage || 'User did not answer within the allotted time';
 
         const headless: boolean = args?.headless ?? false;
+        const supportsTaskPlan = !headless && channelId === WEB_CHANNEL_ID;
         const extraAgentTools = args?.agentTools;
         let baseTools = await sessionHandler.buildAgentTools(args);
         const whitelist: string[] | undefined = args?.toolWhitelist ?? channel.tools;
@@ -91,10 +92,23 @@ export function createProcessAIHandler(): ProcessAIHandler {
         };
 
         const verbose = streamVerbose && !headless;
+        const planCallIds = new Set<string>();
         const publishMessage = verbose
             ? (msg: ChatMessage) => sessionHandler.onChatMessage(msg, args)
             : (msg: ChatMessage) => {
-                if (msg.role === MessageRole.AI && !msg.tool_calls?.length) {
+                if (msg.role === MessageRole.AI) {
+                    if (!msg.tool_calls?.length) return sessionHandler.onChatMessage(msg, args);
+                    if (supportsTaskPlan) {
+                        const planCalls = msg.tool_calls.filter(call => call.name === UPDATE_PLAN_TOOL_NAME);
+                        if (planCalls.length) {
+                            for (const call of planCalls) {
+                                if (call.id) planCallIds.add(call.id);
+                            }
+                            return sessionHandler.onChatMessage({ ...msg, tool_calls: planCalls }, args);
+                        }
+                    }
+                }
+                if (msg.role === MessageRole.Tool && msg.tool_call_id && planCallIds.delete(msg.tool_call_id)) {
                     return sessionHandler.onChatMessage(msg, args);
                 }
                 return Promise.resolve();
@@ -154,7 +168,7 @@ export function createProcessAIHandler(): ProcessAIHandler {
             await AgentRunner.run({
                 query,
                 callbacks: {
-                    onMessage, onStreamMessage, onUsage, steering, resumeFromHistory,
+                    onMessage, onStreamMessage, onUsage, steering, resumeFromHistory, supportsTaskPlan,
                     executeTool: (call, signal) => askEnabled && call.name === ASK_TOOL_NAME
                         ? Promise.resolve(ToolApproval.Allow) : approveTool(call, signal),
                     turnTools: askEnabled ? [createAskTool()] : undefined,

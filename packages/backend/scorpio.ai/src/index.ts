@@ -200,6 +200,8 @@ export type {
   AgentTurn,
 } from "./Agents";
 
+export { UPDATE_PLAN_TOOL_NAME } from './Agents/UpdatePlanTool';
+
 // ========================================
 // Tools - MCP 标准类型
 // ========================================

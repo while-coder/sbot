@@ -15,6 +15,7 @@ const route = useRoute()
 const { isMobile } = useResponsive()
 const sidebarOpen = ref(false)
 const sidebarToggleButton = ref<HTMLButtonElement>()
+const sidebarNav = ref<HTMLElement>()
 
 // Desktop sidebar: collapse + resize (persisted to localStorage)
 const SIDEBAR_MIN = 140
@@ -31,18 +32,23 @@ const sidebarToggleLabel = computed(() => t(sidebarExpanded.value ? 'nav.sidebar
 
 function toggleSidebar() {
   if (isMobile.value) {
-    sidebarOpen.value = !sidebarOpen.value
-  } else {
-    sidebarCollapsed.value = !sidebarCollapsed.value
-    localStorage.setItem('sbot-sidebar-collapsed', sidebarCollapsed.value ? '1' : '0')
+    if (sidebarOpen.value) {
+      closeMobileSidebar()
+    } else {
+      sidebarOpen.value = true
+      nextTick(() => sidebarNav.value?.focus({ preventScroll: true }))
+    }
+    return
   }
-  nextTick(() => sidebarToggleButton.value?.focus())
+
+  sidebarCollapsed.value = !sidebarCollapsed.value
+  localStorage.setItem('sbot-sidebar-collapsed', sidebarCollapsed.value ? '1' : '0')
 }
 
 function closeMobileSidebar() {
   if (!sidebarOpen.value) return
   sidebarOpen.value = false
-  nextTick(() => sidebarToggleButton.value?.focus())
+  nextTick(() => sidebarToggleButton.value?.focus({ preventScroll: true }))
 }
 
 watch(isMobile, mobile => {
@@ -208,11 +214,10 @@ onUnmounted(onResizeEnd)
 <template>
   <div
     class="settings-layout"
-    :class="{ 'settings-sidebar-expanded': sidebarExpanded }"
     :style="{ '--settings-sidebar-width': `${sidebarWidth}px` }"
     @keydown.esc="closeMobileSidebar"
   >
-    <Teleport to="#admin-sidebar-toggle-slot" :disabled="sidebarExpanded">
+    <Teleport to="#admin-sidebar-toggle-slot">
       <button
         ref="sidebarToggleButton"
         type="button"
@@ -222,19 +227,22 @@ onUnmounted(onResizeEnd)
         :title="sidebarToggleLabel"
         aria-controls="settings-sidebar"
         @click="toggleSidebar"
+        @keydown.esc="closeMobileSidebar"
       >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="16" rx="2"/>
-          <path d="M9 4v16"/>
-          <path :d="sidebarExpanded ? 'm16 9-3 3 3 3' : 'm13 9 3 3-3 3'"/>
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2.75" y="3.5" width="14.5" height="13" rx="2"/>
+          <path d="M7.25 3.5v13"/>
+          <path :d="sidebarExpanded ? 'm13.25 8-2 2 2 2' : 'm11.25 8 2 2-2 2'"/>
         </svg>
       </button>
     </Teleport>
     <div v-if="isMobile && sidebarOpen" class="sidebar-overlay" @click="closeMobileSidebar"></div>
     <nav
       v-show="isMobile || !sidebarCollapsed"
+      ref="sidebarNav"
       id="settings-sidebar"
       class="sidebar"
+      tabindex="-1"
       :aria-label="t('nav.settings_menu')"
       :inert="isMobile && !sidebarOpen"
       :class="{ 'sidebar-open': sidebarOpen, 'sidebar-mobile': isMobile }"
@@ -251,7 +259,7 @@ onUnmounted(onResizeEnd)
             {{ t(group.label) }}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </button>
-          <div v-show="!collapsedGroups.has(group.id)" :id="`settings-group-${group.id}`">
+          <div v-show="!collapsedGroups.has(group.id)" :id="`settings-group-${group.id}`" class="settings-group-links">
             <RouterLink
               v-for="item in group.items"
               :key="item.key"
@@ -286,25 +294,25 @@ onUnmounted(onResizeEnd)
   overflow: hidden;
 }
 .settings-sidebar-toggle {
+  position: relative;
   display: grid;
-  flex-shrink: 0;
-  width: 30px;
-  height: 30px;
+  min-width: 34px;
   place-items: center;
   padding: 0;
-  border: 1px solid var(--sui-border);
-  border-radius: 50%;
-  background: var(--sui-bg);
-  box-shadow: var(--sui-shadow-sm);
+  border: 0;
+  border-radius: var(--sui-radius-md);
+  background: transparent;
   color: var(--sui-fg-secondary);
   cursor: pointer;
   transition: background var(--sui-transition-fast), color var(--sui-transition-fast);
 }
-.settings-sidebar-expanded > .settings-sidebar-toggle {
+.settings-sidebar-toggle::before {
+  content: '';
   position: absolute;
-  z-index: 101;
-  inset-block-start: 6px;
-  inset-inline-start: calc(var(--settings-sidebar-size) - 15px);
+  inset-block: 8px;
+  inset-inline-start: 0;
+  width: 1px;
+  background: var(--sui-border-strong);
 }
 .settings-sidebar-toggle:hover {
   background: var(--sui-bg-hover);
@@ -319,7 +327,7 @@ onUnmounted(onResizeEnd)
 .sidebar {
   width: var(--settings-sidebar-size);
   border-inline-end: 1px solid var(--sui-border);
-  background: var(--sui-bg);
+  background: var(--sui-bg-subtle);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -327,12 +335,12 @@ onUnmounted(onResizeEnd)
 }
 .sidebar-links {
   min-height: 0;
-  padding: 8px 10px 12px;
+  padding: 10px 12px 14px;
   overflow: auto;
   scrollbar-width: thin;
 }
 .settings-menu-group + .settings-menu-group {
-  margin-top: 6px;
+  margin-top: 8px;
 }
 .settings-group-toggle {
   display: flex;
@@ -340,8 +348,8 @@ onUnmounted(onResizeEnd)
   justify-content: space-between;
   gap: var(--sui-sp-2);
   width: 100%;
-  min-height: 26px;
-  padding: 4px 12px;
+  min-height: 28px;
+  padding: 4px 10px;
   border: 0;
   border-radius: var(--sui-radius-md);
   background: transparent;
@@ -351,13 +359,15 @@ onUnmounted(onResizeEnd)
   font-weight: 600;
   text-align: start;
   cursor: pointer;
+  transition: background var(--sui-transition-fast), color var(--sui-transition-fast);
 }
-.settings-group-toggle:hover { color: var(--sui-fg); }
+.settings-group-toggle:hover { background: var(--sui-bg-hover); color: var(--sui-fg); }
 .settings-group-toggle svg { flex-shrink: 0; transition: transform var(--sui-transition-fast); }
 .settings-group-toggle[aria-expanded='false'] svg { transform: rotate(-90deg); }
+.settings-group-links { display: grid; gap: 2px; margin-top: 2px; }
 .sidebar-resize-handle {
   position: absolute;
-  inset-block: 38px 0;
+  inset-block: 0;
   inset-inline-end: 0;
   width: 4px;
   cursor: col-resize;
@@ -372,14 +382,12 @@ onUnmounted(onResizeEnd)
 }
 .sidebar-item {
   min-height: 34px;
-  padding: 6px 11px;
-  margin-bottom: 2px;
-  border-inline-start: 2px solid transparent;
+  padding: 6px 10px;
   border-radius: var(--sui-radius-md);
   font-size: var(--sui-fs-md);
   color: var(--sui-fg-secondary);
   cursor: pointer;
-  transition: background var(--sui-transition-fast), border-color var(--sui-transition-fast), color var(--sui-transition-fast);
+  transition: background var(--sui-transition-fast), color var(--sui-transition-fast);
   user-select: none;
   text-decoration: none;
   display: flex;
@@ -390,7 +398,6 @@ onUnmounted(onResizeEnd)
 .sidebar-item-label { overflow-wrap: anywhere; }
 .sidebar-item:hover { background: var(--sui-bg-hover); color: var(--sui-fg); }
 .sidebar-item.active {
-  border-inline-start-color: var(--sui-primary);
   background: var(--sui-bg-active);
   color: var(--sui-fg);
   font-weight: 600;
@@ -613,18 +620,12 @@ table tr:hover td { background: var(--sui-bg-subtle); }
 @media (max-width: 768px) {
   /* Sidebar drawer */
   .settings-layout { --settings-sidebar-size: min(248px, 82vw); }
-  .settings-sidebar-expanded > .settings-sidebar-toggle {
-    inset-block-start: 3px;
-    inset-inline-start: calc(var(--settings-sidebar-size) - 44px);
-    width: 34px;
-    height: 34px;
-  }
+  .settings-sidebar-toggle { min-width: 36px; }
   .sidebar-mobile {
     position: absolute;
     top: 0;
     left: 0;
     bottom: 0;
-    padding-top: 38px;
     z-index: 100;
     transform: translateX(-100%);
     transition: transform 0.25s ease;
@@ -640,6 +641,9 @@ table tr:hover td { background: var(--sui-bg-subtle); }
 
 @media (prefers-reduced-motion: reduce) {
   .sidebar-mobile,
+  .settings-sidebar-toggle,
+  .settings-group-toggle,
+  .settings-group-links .sidebar-item,
   .settings-group-toggle svg { transition: none; }
 }
 
