@@ -127,7 +127,8 @@ export class VsCodeTransport implements IChatTransport {
   deleteSession(profileId: string): Promise<void> { return rpc('deleteSession', profileId) }
   updateSession(profileId: string, patch: Partial<SessionItem>): Promise<void> { return rpc('updateSession', profileId, patch) }
 
-  sendMessage(profileId: string, content: MessageContent, attachments?: Attachment[]): void { cmd('sendMessage', profileId, content, attachments) }
+  canSendMessage(): Promise<boolean> { return rpc('canSendMessage') }
+  sendMessage(profileId: string, content: MessageContent, attachments?: Attachment[]): Promise<boolean> { return rpc('sendMessage', profileId, content, attachments) }
   getHistory(profileId: string): Promise<StoredMessage[]> { return rpc('getHistory', profileId) }
   clearHistory(profileId: string): Promise<void> { return rpc('clearHistory', profileId) }
 

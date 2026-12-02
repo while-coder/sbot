@@ -458,6 +458,7 @@ export class ChannelDataService {
             agentId: body.agent || null,
             saver: body.saver || null,
             workPath: body.workPath ?? null,
+            autoApproveAllTools: typeof body.autoApproveAllTools === 'boolean' ? body.autoApproveAllTools : null,
             disableWorkspaceContext: body.disableWorkspaceContext ?? null,
             disableWorkspaceSkills: body.disableWorkspaceSkills ?? null,
             disableWorkspaceMcp: body.disableWorkspaceMcp ?? null,

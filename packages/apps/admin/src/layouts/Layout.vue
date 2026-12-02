@@ -1,39 +1,53 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { computed, nextTick, ref, onUnmounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { apiFetch } from '@/shared/api'
 import { store } from '@/shared/store'
 import { mcpManager } from '@/managers/mcpManager'
 import { skillsManager } from '@/managers/skillsManager'
 import { settingsManager } from '@/managers/settingsManager'
-import { toast } from '@qingfeng346/ui-kit'
-import { fetchLatestRelease, compareSemver, GITHUB_REPO_URL, GITHUB_RELEASES_URL, DOCS_URL, DOCS_ZH_URL } from '@sbot/shared'
+import { fetchLatestRelease, compareSemver } from '@sbot/shared'
 import { useResponsive } from '../composables/useResponsive'
-import { saveLocale } from '@/i18n'
 
-const { t, locale } = useI18n()
-const router = useRouter()
+const { t } = useI18n()
 const route = useRoute()
 const { isMobile } = useResponsive()
 const sidebarOpen = ref(false)
+const sidebarToggleButton = ref<HTMLButtonElement>()
 
 // Desktop sidebar: collapse + resize (persisted to localStorage)
 const SIDEBAR_MIN = 140
 const SIDEBAR_MAX = 360
-const SIDEBAR_DEFAULT = 168
+const SIDEBAR_DEFAULT = 248
 const sidebarCollapsed = ref(localStorage.getItem('sbot-sidebar-collapsed') === '1')
 const sidebarWidth = ref((() => {
   const v = parseInt(localStorage.getItem('sbot-sidebar-width') || '', 10)
   if (Number.isFinite(v) && v >= SIDEBAR_MIN && v <= SIDEBAR_MAX) return v
   return SIDEBAR_DEFAULT
 })())
-const sidebarStyle = computed(() => isMobile.value ? {} : { width: `${sidebarWidth.value}px` })
+const sidebarExpanded = computed(() => isMobile.value ? sidebarOpen.value : !sidebarCollapsed.value)
+const sidebarToggleLabel = computed(() => t(sidebarExpanded.value ? 'nav.sidebar_collapse' : 'nav.sidebar_expand'))
 
 function toggleSidebar() {
-  sidebarCollapsed.value = !sidebarCollapsed.value
-  localStorage.setItem('sbot-sidebar-collapsed', sidebarCollapsed.value ? '1' : '0')
+  if (isMobile.value) {
+    sidebarOpen.value = !sidebarOpen.value
+  } else {
+    sidebarCollapsed.value = !sidebarCollapsed.value
+    localStorage.setItem('sbot-sidebar-collapsed', sidebarCollapsed.value ? '1' : '0')
+  }
+  nextTick(() => sidebarToggleButton.value?.focus())
 }
+
+function closeMobileSidebar() {
+  if (!sidebarOpen.value) return
+  sidebarOpen.value = false
+  nextTick(() => sidebarToggleButton.value?.focus())
+}
+
+watch(isMobile, mobile => {
+  if (!mobile) closeMobileSidebar()
+})
 
 let resizing = false
 function onResizeStart(e: MouseEvent) {
@@ -60,173 +74,102 @@ function onResizeEnd() {
   localStorage.setItem('sbot-sidebar-width', String(sidebarWidth.value))
 }
 
-// 每组的 id 是稳定标识（不随 i18n 变），用作折叠状态的 key
-const menuGroups = computed(() => [
-  // ── 一、运行时（看 / 用，日常高频） ──
-  {
-    id: 'chat',
-    group: t('nav.chat'),
-    items: [
-      { label: t('nav.chat'), key: '/chat' },
-      { label: t('nav.channels'), key: '/channels' },
-      { label: t('nav.session_profiles'), key: '/session-profiles' },
-    ],
-  },
-  {
-    id: 'tasks',
-    group: t('nav.group_tasks'),
-    items: [
-      { label: t('nav.agenda_profiles'), key: '/agenda-profiles' },
-      { label: t('nav.memory_profiles'), key: '/memory-profiles' },
-    ],
-  },
-  {
-    id: 'monitor',
-    group: t('nav.group_monitor'),
-    items: [
-      { label: t('nav.token_usage'), key: '/token-usage' },
-    ],
-  },
-  // ── 二、配置（按依赖层级，自底向上：全局基础 → 资源模板 → 引用方） ──
+const menuGroups = [
   {
     id: 'basics',
-    group: t('nav.group_basics'),
+    label: 'nav.group_basics',
     items: [
-      { label: t('nav.settings'), key: '/settings' },
+      { label: 'nav.settings', key: 'settings', icon: 'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4' },
+    ],
+  },
+  {
+    id: 'chat',
+    label: 'nav.chat',
+    items: [
+      { label: 'nav.channels', key: 'channels', icon: 'M20 11.5a6.5 6.5 0 0 1-6.5 6.5H9l-5 3v-6a6.5 6.5 0 0 1 5-10h4.5a6.5 6.5 0 0 1 6.5 6.5ZM8 10h8m-8 4h5' },
+      { label: 'nav.session_profiles', key: 'session-profiles', icon: 'M9 10h8m-8 4h8m-8 4h5M6 7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2ZM15 2H5a2 2 0 0 0-2 2v13' },
     ],
   },
   {
     id: 'models',
-    group: t('nav.group_models'),
+    label: 'nav.group_models',
     items: [
-      { label: t('nav.models'), key: '/models' },
+      { label: 'nav.models', key: 'models', icon: 'm12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5' },
     ],
   },
   {
     id: 'agents',
-    group: t('nav.group_agents'),
+    label: 'nav.group_agents',
     items: [
-      { label: t('nav.agents'), key: '/agents' },
+      { label: 'nav.agents', key: 'agents', icon: 'M12 3v4m-2-4h4M7 7h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3Zm2 5v1m6-1v1m-5 3h4' },
     ],
   },
   {
     id: 'storage',
-    group: t('nav.group_storage'),
+    label: 'nav.group_storage',
     items: [
-      { label: t('nav.savers'), key: '/savers' },
+      { label: 'nav.savers', key: 'savers', icon: 'M20 6c0 1.7-3.6 3-8 3S4 7.7 4 6s3.6-3 8-3 8 1.3 8 3ZM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3' },
     ],
   },
   {
     id: 'tools',
-    group: t('nav.group_tools'),
+    label: 'nav.group_tools',
     items: [
-      { label: t('nav.mcp'), key: '/mcp' },
-      { label: t('nav.skills'), key: '/skills' },
-      { label: t('nav.prompts'), key: '/prompts' },
+      { label: 'nav.mcp', key: 'mcp', icon: 'M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4' },
+      { label: 'nav.skills', key: 'skills', icon: 'm12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2Z' },
+      { label: 'nav.prompts', key: 'prompts', icon: 'M4 5h16v14H4zM8 9l3 3-3 3m5 0h3' },
     ],
   },
-  // ── 三、系统（低频访问） ──
+  {
+    id: 'tasks',
+    label: 'nav.group_tasks',
+    items: [
+      { label: 'nav.agenda_profiles', key: 'agenda-profiles', icon: 'M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm3-2v4m8-4v4M4 10h16m-11 5 2 2 4-4' },
+      { label: 'nav.memory_profiles', key: 'memory-profiles', icon: 'M6 4h12v16l-6-4-6 4V4Zm3 4h6m-6 3h6' },
+    ],
+  },
+  {
+    id: 'monitor',
+    label: 'nav.group_monitor',
+    items: [
+      { label: 'nav.token_usage', key: 'token-usage', icon: 'M4 4v16h16m-12-4v-4m5 4V7m5 9v-6' },
+    ],
+  },
   {
     id: 'system',
-    group: t('nav.group_system'),
+    label: 'nav.group_system',
     items: [
-      { label: t('nav.explorer'), key: '/explorer' },
-      { label: t('nav.logs'), key: '/logs' },
-      { label: t('nav.about'), key: '/about' },
+      { label: 'nav.explorer', key: 'explorer', icon: 'M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6Z' },
+      { label: 'nav.logs', key: 'logs', icon: 'M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6' },
+      { label: 'nav.about', key: 'about', icon: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 0v4m0-8h.01' },
     ],
   },
-])
+]
 
-// ── 分组折叠状态（默认全部展开；持久化到 localStorage） ──
 const COLLAPSED_GROUPS_KEY = 'sbot-sidebar-collapsed-groups'
-const collapsedGroups = ref<Set<string>>((() => {
-  try {
-    const raw = localStorage.getItem(COLLAPSED_GROUPS_KEY)
-    if (!raw) return new Set()
-    const arr = JSON.parse(raw)
-    return new Set(Array.isArray(arr) ? arr.filter((x): x is string => typeof x === 'string') : [])
-  } catch { return new Set() }
-})())
-
-function isGroupCollapsed(id: string): boolean {
-  return collapsedGroups.value.has(id)
+const collapsedGroups = ref(new Set<string>())
+try {
+  const savedGroups: unknown = JSON.parse(localStorage.getItem(COLLAPSED_GROUPS_KEY) ?? '[]')
+  if (Array.isArray(savedGroups)) {
+    collapsedGroups.value = new Set(savedGroups.filter((id): id is string => typeof id === 'string'))
+  }
+} catch {
+  // Invalid saved preferences leave all groups expanded.
 }
 
 function toggleGroup(id: string) {
-  const next = new Set(collapsedGroups.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
-  collapsedGroups.value = next
-  localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify([...next]))
+  if (collapsedGroups.value.has(id)) collapsedGroups.value.delete(id)
+  else collapsedGroups.value.add(id)
+  localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify([...collapsedGroups.value]))
 }
 
-const activeKey = computed(() => {
-  const p = route.path
-  if (p.startsWith('/agents/')) return '/agents'
-if (p.startsWith('/savers/') && p.endsWith('/view')) return '/savers'
-  return p
-})
-
-// 路由切换时，若当前页所在分组被折叠，则自动展开 —— 防止激活项被藏起来
-watch(activeKey, key => {
-  for (const group of menuGroups.value) {
-    if (group.items.some(item => item.key === key) && collapsedGroups.value.has(group.id)) {
-      toggleGroup(group.id)
-      return
-    }
-  }
+watch(() => route.name, (name) => {
+  closeMobileSidebar()
+  const activeGroup = menuGroups.find(group => group.items.some(item => item.key === name))
+  if (activeGroup && collapsedGroups.value.has(activeGroup.id)) toggleGroup(activeGroup.id)
 }, { immediate: true })
 
-async function reloadConfig() {
-  try {
-    await apiFetch('/api/reload', 'POST')
-    await Promise.all([settingsManager.refresh(), mcpManager.ensure(true)])
-    toast.show('success', t('nav.reload_success'))
-  } catch (e: any) {
-    toast.show('error', e.message)
-  }
-}
-
-
 const hasUpdate = ref(false)
-
-// Language switcher
-const showLangMenu = ref(false)
-const languages = [
-  { code: 'en', label: 'English' },
-  { code: 'zh', label: '简体中文' },
-]
-function switchLocale(code: string) {
-  locale.value = code
-  saveLocale(code)
-  showLangMenu.value = false
-}
-
-// Theme switcher
-type ThemeMode = 'light' | 'dark' | 'system'
-const showThemeMenu = ref(false)
-const currentTheme = ref<ThemeMode>((localStorage.getItem('sbot-theme') as ThemeMode) || 'system')
-
-function applyTheme(mode: ThemeMode) {
-  const isDark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-  document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light')
-}
-
-function switchTheme(mode: ThemeMode) {
-  currentTheme.value = mode
-  localStorage.setItem('sbot-theme', mode)
-  applyTheme(mode)
-  showThemeMenu.value = false
-}
-
-applyTheme(currentTheme.value)
-const systemMql = window.matchMedia('(prefers-color-scheme: dark)')
-function onSystemThemeChange() {
-  if (currentTheme.value === 'system') applyTheme('system')
-}
-
-// Docs URL
-const docsUrl = computed(() => locale.value === 'zh' ? DOCS_ZH_URL : DOCS_URL)
 
 async function checkUpdate(currentVersion: string) {
   const data = await fetchLatestRelease()
@@ -259,231 +202,164 @@ async function init() {
 
 init()
 
-function closeDropdowns(e: MouseEvent) {
-  const target = e.target as HTMLElement
-  if (showLangMenu.value && !target?.closest('.lang-btn')) showLangMenu.value = false
-  if (showThemeMenu.value && !target?.closest('.theme-btn')) showThemeMenu.value = false
-}
-onMounted(() => {
-  document.addEventListener('click', closeDropdowns)
-  systemMql.addEventListener('change', onSystemThemeChange)
-})
-onUnmounted(() => {
-  document.removeEventListener('click', closeDropdowns)
-  systemMql.removeEventListener('change', onSystemThemeChange)
-})
+onUnmounted(onResizeEnd)
 </script>
 
 <template>
-  <div class="app-layout">
-    <div class="topbar">
-      <div class="topbar-left">
-        <button v-if="isMobile" class="hamburger-btn" @click="sidebarOpen = !sidebarOpen">&#9776;</button>
-        <button
-          v-else
-          class="sidebar-toggle-btn"
-          :title="sidebarCollapsed ? t('nav.sidebar_expand') : t('nav.sidebar_collapse')"
-          @click="toggleSidebar"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
-        </button>
-        <div class="topbar-title">{{ t('nav.app_title') }}</div>
-      </div>
-      <div class="topbar-right">
-        <nav class="topbar-nav">
-          <a :href="GITHUB_RELEASES_URL" target="_blank" class="topbar-link">{{ t('nav.changelog') }}</a>
-          <a :href="docsUrl" target="_blank" class="topbar-link">{{ t('nav.docs') }}</a>
-          <a :href="`${GITHUB_REPO_URL}/issues`" target="_blank" class="topbar-link">{{ t('nav.faq') }}</a>
-          <a :href="GITHUB_REPO_URL" target="_blank" class="topbar-link">GitHub</a>
-        </nav>
-        <div class="topbar-icon-btn lang-btn" style="position:relative" @click="showLangMenu = !showLangMenu">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-          <div v-if="showLangMenu" class="lang-dropdown">
-            <div v-for="lang in languages" :key="lang.code" class="lang-option" :class="{ active: locale === lang.code }" @click.stop="switchLocale(lang.code)">{{ lang.label }}</div>
-          </div>
-        </div>
-        <div class="topbar-icon-btn theme-btn" style="position:relative" @click="showThemeMenu = !showThemeMenu">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-          <div v-if="showThemeMenu" class="theme-dropdown">
-            <div class="theme-option" :class="{ active: currentTheme === 'light' }" @click.stop="switchTheme('light')">{{ t('nav.theme_light') }}</div>
-            <div class="theme-option" :class="{ active: currentTheme === 'dark' }" @click.stop="switchTheme('dark')">{{ t('nav.theme_dark') }}</div>
-            <div class="theme-option" :class="{ active: currentTheme === 'system' }" @click.stop="switchTheme('system')">{{ t('nav.theme_system') }}</div>
-          </div>
-        </div>
-        <div class="topbar-icon-btn" @click="reloadConfig" :title="t('nav.reload')">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-        </div>
-      </div>
-    </div>
-    <div class="app-body">
-      <div v-if="isMobile && sidebarOpen" class="sidebar-overlay" @click="sidebarOpen = false"></div>
-      <div
-        v-show="isMobile || !sidebarCollapsed"
-        class="sidebar"
-        :class="{ 'sidebar-open': sidebarOpen, 'sidebar-mobile': isMobile }"
-        :style="sidebarStyle"
+  <div
+    class="settings-layout"
+    :class="{ 'settings-sidebar-expanded': sidebarExpanded }"
+    :style="{ '--settings-sidebar-width': `${sidebarWidth}px` }"
+    @keydown.esc="closeMobileSidebar"
+  >
+    <Teleport to="#admin-sidebar-toggle-slot" :disabled="sidebarExpanded">
+      <button
+        ref="sidebarToggleButton"
+        type="button"
+        class="settings-sidebar-toggle"
+        :aria-expanded="sidebarExpanded"
+        :aria-label="sidebarToggleLabel"
+        :title="sidebarToggleLabel"
+        aria-controls="settings-sidebar"
+        @click="toggleSidebar"
       >
-        <template v-for="group in menuGroups" :key="group.id">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2"/>
+          <path d="M9 4v16"/>
+          <path :d="sidebarExpanded ? 'm16 9-3 3 3 3' : 'm13 9 3 3-3 3'"/>
+        </svg>
+      </button>
+    </Teleport>
+    <div v-if="isMobile && sidebarOpen" class="sidebar-overlay" @click="closeMobileSidebar"></div>
+    <nav
+      v-show="isMobile || !sidebarCollapsed"
+      id="settings-sidebar"
+      class="sidebar"
+      :aria-label="t('nav.settings_menu')"
+      :inert="isMobile && !sidebarOpen"
+      :class="{ 'sidebar-open': sidebarOpen, 'sidebar-mobile': isMobile }"
+    >
+      <div class="sidebar-links">
+        <div v-for="group in menuGroups" :key="group.id" class="settings-menu-group">
           <button
             type="button"
-            class="sidebar-group-label"
-            :class="{ collapsed: isGroupCollapsed(group.id) }"
+            class="settings-group-toggle"
+            :aria-expanded="!collapsedGroups.has(group.id)"
+            :aria-controls="`settings-group-${group.id}`"
             @click="toggleGroup(group.id)"
           >
-            <svg class="group-chevron" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-            <span>{{ group.group }}</span>
+            {{ t(group.label) }}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </button>
-          <template v-if="!isGroupCollapsed(group.id)">
-            <div
+          <div v-show="!collapsedGroups.has(group.id)" :id="`settings-group-${group.id}`">
+            <RouterLink
               v-for="item in group.items"
               :key="item.key"
               class="sidebar-item"
-              :class="{ active: activeKey === item.key }"
-              @click="router.push(item.key); isMobile && (sidebarOpen = false)"
+              :to="{ name: item.key }"
+              exact-active-class="active"
+              @click="closeMobileSidebar"
             >
-              {{ item.label }}
-              <span v-if="item.key === '/about' && hasUpdate" class="update-dot"></span>
-            </div>
-          </template>
-        </template>
-        <div v-if="!isMobile" class="sidebar-resize-handle" @mousedown="onResizeStart"></div>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="item.icon"/></svg>
+              <span class="sidebar-item-label">{{ t(item.label) }}</span>
+              <span v-if="item.key === 'about' && hasUpdate" class="update-dot"></span>
+            </RouterLink>
+          </div>
+        </div>
       </div>
-      <div class="main-content">
+      <div v-if="!isMobile" class="sidebar-resize-handle" @mousedown="onResizeStart"></div>
+    </nav>
+    <main class="main-content">
+      <div class="settings-content">
         <RouterView />
       </div>
-    </div>
-
+    </main>
   </div>
 </template>
 
 <style>
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html, body, #app { height: 100%; }
-body {
-  font-family: var(--sui-font);
-  font-size: var(--sui-fs-lg);
-  color: var(--sui-fg);
-  background: var(--sui-bg-page);
-}
-
-/* ===== Layout shell ===== */
-.app-layout {
+.settings-layout {
+  --settings-sidebar-size: var(--settings-sidebar-width);
+  position: relative;
   display: flex;
-  flex-direction: column;
-  height: 100vh;
+  height: 100%;
   overflow: hidden;
 }
-.topbar {
+.settings-sidebar-toggle {
+  display: grid;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--sui-border);
+  border-radius: 50%;
+  background: var(--sui-bg);
+  box-shadow: var(--sui-shadow-sm);
+  color: var(--sui-fg-secondary);
+  cursor: pointer;
+  transition: background var(--sui-transition-fast), color var(--sui-transition-fast);
+}
+.settings-sidebar-expanded > .settings-sidebar-toggle {
+  position: absolute;
+  z-index: 101;
+  inset-block-start: 6px;
+  inset-inline-start: calc(var(--settings-sidebar-size) - 15px);
+}
+.settings-sidebar-toggle:hover {
+  background: var(--sui-bg-hover);
+  color: var(--sui-fg);
+}
+.settings-sidebar-toggle:focus-visible,
+.settings-group-toggle:focus-visible,
+.settings-layout .sidebar-item:focus-visible {
+  outline: 2px solid var(--sui-primary);
+  outline-offset: -2px;
+}
+.sidebar {
+  width: var(--settings-sidebar-size);
+  border-inline-end: 1px solid var(--sui-border);
+  background: var(--sui-bg);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.sidebar-links {
+  min-height: 0;
+  padding: 8px 10px 12px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.settings-menu-group + .settings-menu-group {
+  margin-top: 6px;
+}
+.settings-group-toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 var(--sui-sp-8);
-  height: 52px;
-  border-bottom: 1px solid var(--sui-border);
-  background: var(--sui-bg);
-  flex-shrink: 0;
-}
-.topbar-left {
-  display: flex;
-  align-items: center;
-  gap: var(--sui-sp-3);
-}
-.topbar-nav {
-  display: flex;
-  align-items: center;
-  gap: var(--sui-sp-1);
-  flex-wrap: nowrap;
-}
-.topbar-link {
-  padding: var(--sui-sp-1) var(--sui-sp-5);
-  font-size: var(--sui-fs-md);
-  font-weight: 500;
-  color: var(--sui-fg-secondary);
-  text-decoration: none;
-  border-radius: 5px;
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition: background var(--sui-transition-base), color var(--sui-transition-base);
-}
-.topbar-link:hover {
-  background: var(--sui-bg-hover);
-  color: var(--sui-fg);
-}
-.topbar-right {
-  display: flex;
-  align-items: center;
   gap: var(--sui-sp-2);
-}
-.topbar-icon-btn {
-  width: 34px;
-  height: 34px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  width: 100%;
+  min-height: 26px;
+  padding: 4px 12px;
+  border: 0;
   border-radius: var(--sui-radius-md);
-  cursor: pointer;
+  background: transparent;
   color: var(--sui-fg-muted);
-  transition: background var(--sui-transition-base), color var(--sui-transition-base);
-}
-.topbar-icon-btn:hover {
-  background: var(--sui-bg-hover);
-  color: var(--sui-fg);
-}
-.topbar-title {
-  font-size: var(--sui-fs-2xl);
-  font-weight: 700;
-  color: var(--sui-fg);
-  white-space: nowrap;
-}
-.lang-dropdown,
-.theme-dropdown {
-  position: absolute;
-  top: 38px;
-  right: 0;
-  background: var(--sui-bg);
-  border: 1px solid var(--sui-border);
-  border-radius: var(--sui-radius-lg);
-  box-shadow: var(--sui-shadow-md);
-  padding: var(--sui-sp-1);
-  z-index: var(--sui-z-dropdown);
-}
-.lang-dropdown { min-width: 150px; }
-.theme-dropdown { min-width: 120px; }
-.lang-option,
-.theme-option {
-  padding: var(--sui-sp-3) var(--sui-sp-6);
-  font-size: var(--sui-fs-md);
-  color: var(--sui-fg-secondary);
-  border-radius: 5px;
+  font: inherit;
+  font-size: var(--sui-fs-sm);
+  font-weight: 600;
+  text-align: start;
   cursor: pointer;
-  transition: background var(--sui-transition-fast);
 }
-.lang-option:hover,
-.theme-option:hover { background: var(--sui-bg-soft); }
-.lang-option.active,
-.theme-option.active { font-weight: 600; color: var(--sui-fg); }
-
-.app-body {
-  display: flex;
-  flex: 1;
-  overflow: hidden;
-}
-.sidebar {
-  width: 168px;
-  border-right: 1px solid var(--sui-border);
-  background: var(--sui-bg);
-  padding: var(--sui-sp-3);
-  flex-shrink: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  position: relative;
-}
+.settings-group-toggle:hover { color: var(--sui-fg); }
+.settings-group-toggle svg { flex-shrink: 0; transition: transform var(--sui-transition-fast); }
+.settings-group-toggle[aria-expanded='false'] svg { transform: rotate(-90deg); }
 .sidebar-resize-handle {
   position: absolute;
-  top: 0;
-  right: 0;
+  inset-block: 38px 0;
+  inset-inline-end: 0;
   width: 4px;
-  height: 100%;
   cursor: col-resize;
   z-index: 10;
   background: transparent;
@@ -494,70 +370,32 @@ body {
   background: var(--sui-primary);
   opacity: 0.4;
 }
-.sidebar-toggle-btn {
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: var(--sui-sp-2);
-  border-radius: var(--sui-radius-md);
-  color: var(--sui-fg-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background var(--sui-transition-base), color var(--sui-transition-base);
-}
-.sidebar-toggle-btn:hover {
-  background: var(--sui-bg-hover);
-  color: var(--sui-fg);
-}
-.sidebar-group-label {
-  display: flex;
-  align-items: center;
-  gap: var(--sui-sp-2);
-  width: 100%;
-  padding: var(--sui-sp-7) var(--sui-sp-3) 5px;
-  font-size: var(--sui-fs-sm);
-  font-weight: 700;
-  color: var(--sui-fg-secondary);
-  user-select: none;
-  border: none;
-  border-top: 1px solid var(--sui-border);
-  margin-top: var(--sui-sp-1);
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
-  font-family: inherit;
-  border-radius: 0;
-  transition: color var(--sui-transition-fast);
-}
-.sidebar-group-label:hover { color: var(--sui-fg); }
-.sidebar-group-label:first-of-type {
-  padding-top: var(--sui-sp-2);
-  border-top: none;
-  margin-top: 0;
-}
-.sidebar-group-label .group-chevron {
-  flex-shrink: 0;
-  color: var(--sui-fg-disabled);
-  transition: transform var(--sui-transition-base);
-}
-.sidebar-group-label.collapsed .group-chevron {
-  transform: rotate(-90deg);
-}
 .sidebar-item {
-  padding: var(--sui-sp-3) var(--sui-sp-5);
-  font-size: var(--sui-fs-md);
-  color: var(--sui-fg-muted);
-  cursor: pointer;
-  transition: background var(--sui-transition-fast), color var(--sui-transition-fast);
+  min-height: 34px;
+  padding: 6px 11px;
+  margin-bottom: 2px;
+  border-inline-start: 2px solid transparent;
   border-radius: var(--sui-radius-md);
+  font-size: var(--sui-fs-md);
+  color: var(--sui-fg-secondary);
+  cursor: pointer;
+  transition: background var(--sui-transition-fast), border-color var(--sui-transition-fast), color var(--sui-transition-fast);
   user-select: none;
+  text-decoration: none;
   display: flex;
   align-items: center;
-  gap: var(--sui-sp-2);
+  gap: 9px;
 }
+.sidebar-item svg { flex-shrink: 0; }
+.sidebar-item-label { overflow-wrap: anywhere; }
 .sidebar-item:hover { background: var(--sui-bg-hover); color: var(--sui-fg); }
-.sidebar-item.active { background: var(--sui-bg-active); color: var(--sui-fg); font-weight: 600; }
+.sidebar-item.active {
+  border-inline-start-color: var(--sui-primary);
+  background: var(--sui-bg-active);
+  color: var(--sui-fg);
+  font-weight: 600;
+}
+.sidebar-item.active svg { color: var(--sui-primary); }
 .update-dot {
   width: 7px;
   height: 7px;
@@ -568,10 +406,18 @@ body {
 }
 .main-content {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--sui-bg);
+}
+.settings-content {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 /* ===== Tables (used by view-level data tables) ===== */
@@ -712,17 +558,9 @@ table tr:hover td { background: var(--sui-bg-subtle); }
 .md-content table th, .md-content table td { padding: var(--sui-sp-1) var(--sui-sp-3); border: 1px solid var(--sui-border); }
 .md-content table th { background: var(--sui-bg-soft); font-weight: 600; }
 
-/* ===== Hamburger & Sidebar overlay ===== */
-.hamburger-btn {
-  background: none;
-  border: none;
-  font-size: 22px;
-  cursor: pointer;
-  padding: var(--sui-sp-1) var(--sui-sp-3);
-  color: var(--sui-fg);
-}
+/* ===== Sidebar overlay ===== */
 .sidebar-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
   background: var(--sui-mask-soft);
   z-index: 99;
@@ -774,24 +612,35 @@ table tr:hover td { background: var(--sui-bg-subtle); }
 
 @media (max-width: 768px) {
   /* Sidebar drawer */
+  .settings-layout { --settings-sidebar-size: min(248px, 82vw); }
+  .settings-sidebar-expanded > .settings-sidebar-toggle {
+    inset-block-start: 3px;
+    inset-inline-start: calc(var(--settings-sidebar-size) - 44px);
+    width: 34px;
+    height: 34px;
+  }
   .sidebar-mobile {
-    position: fixed;
+    position: absolute;
     top: 0;
     left: 0;
     bottom: 0;
-    width: 200px;
+    padding-top: 38px;
     z-index: 100;
-    background: var(--sui-bg);
     transform: translateX(-100%);
     transition: transform 0.25s ease;
     box-shadow: 2px 0 8px rgba(0,0,0,0.1);
   }
   .sidebar-mobile.sidebar-open { transform: translateX(0); }
+  .sidebar-mobile .sidebar-item { min-height: 38px; }
 
   .main-content { padding: 0 !important; }
-  .topbar { padding: 0 var(--sui-sp-5); }
   table { font-size: var(--sui-fs-md); }
   .ops-cell { gap: var(--sui-sp-1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-mobile,
+  .settings-group-toggle svg { transition: none; }
 }
 
 /* ===== Dark-only fine-tuning that tokens can't express ===== */

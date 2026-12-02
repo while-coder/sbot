@@ -45,7 +45,6 @@ export const wecomPlugin = defineChannelPlugin({
           userInfo: JSON.stringify({ userid: userId }),
           sessionId: args.sessionId,
           sessionName: args.sessionId,
-          sendUpdate: (msg: string) => service.sendMessage(args.sessionId, { msgtype: 'markdown', markdown: { content: msg } } as any).then(() => {}),
         });
         await onReceiveMessage(session, query, { ...args, extraInfo: buildWecomExtraInfo(userId) });
       },

@@ -35,6 +35,11 @@ enum TaskStatus {
 }
 
 const LIFECYCLE_TOOLS = new Set([SPAWN_AGENT_TOOL_NAME, 'send_input', 'wait_agent', 'close_agent']);
+const UPDATE_PLAN_TOOL_NAME = 'update_plan';
+const planStepSchema = z.object({
+  step: z.string().trim().min(1).max(240),
+  status: z.enum(['pending', 'in_progress', 'completed']),
+});
 const MAX_ACTIVE_AGENTS = 6;
 
 interface ActiveTask {
@@ -119,11 +124,19 @@ export class ReActAgentService extends SingleAgentService {
       ? 'spawn_agent returns a taskId immediately. Continue independent work or call wait_agent for results. Use send_input for follow-ups and collect required results before the final answer. Use imagePaths with spawn_agent or send_input to attach images by workspace-relative path or by exact attachment filePath from this conversation.'
       : 'Sub-agent tools are unavailable at this depth. Complete the assigned work directly.';
     const reactPrompt = this.systemPromptTemplate.replace('{agents}', agentsDesc) + '\n\n' + workflow;
+    const planPrompt = this.spawnDepth === 0
+      ? [
+          "Use update_plan for complex requests with several meaningful steps or when the user requests a checklist.",
+          "Call it on its own to publish a short checklist in the user's language before starting the main work.",
+          "Send the full checklist again when steps start or finish, when the plan changes, and before your final answer.",
+          "Mark steps completed only when the expected work is verified.",
+        ].join(' ')
+      : undefined;
 
     const parentMsg = await super.buildSystemMessage(ctx, query);
     const parentContent = (parentMsg?.content ?? []) as Array<{ type: string; text: string }>;
     const content = [
-      { type: ContentPartType.Text, text: parentContent[0] ? reactPrompt + "\n\n" + parentContent[0].text : reactPrompt },
+      { type: ContentPartType.Text, text: [reactPrompt, planPrompt, parentContent[0]?.text].filter(Boolean).join('\n\n') },
       ...parentContent.slice(1),
     ];
     return {
@@ -229,7 +242,18 @@ export class ReActAgentService extends SingleAgentService {
     };
 
     const agentIds = this.agentSubNodes.map(a => a.id);
-    const parentTools = await super.buildTools(ctx, callback, signal);
+    const inheritedTools = await super.buildTools(ctx, callback, signal);
+    const parentTools = this.spawnDepth === 0
+      ? [
+          createAgentTool({
+            name: UPDATE_PLAN_TOOL_NAME,
+            description: 'Publish the full current checklist for this request. Call it once per update. Use pending for upcoming steps, in_progress for work underway, and completed for verified steps.',
+            schema: z.object({ plan: z.array(planStepSchema).min(1).max(20) }),
+            func: async ({ plan }) => ({ content: [createTextContent(JSON.stringify({ plan }))] }),
+          }),
+          ...inheritedTools.filter(tool => tool.name !== UPDATE_PLAN_TOOL_NAME),
+        ]
+      : inheritedTools;
     if (!this.canSpawn()) {
       return parentTools;
     }
@@ -339,7 +363,8 @@ export class ReActAgentService extends SingleAgentService {
   }
 
   protected override isInternalTool(name: string): boolean {
-    return this.canSpawn() && LIFECYCLE_TOOLS.has(name);
+    return (this.spawnDepth === 0 && name === UPDATE_PLAN_TOOL_NAME)
+      || (this.canSpawn() && LIFECYCLE_TOOLS.has(name));
   }
 
   private canSpawn(): boolean {

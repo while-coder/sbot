@@ -122,13 +122,20 @@ export class WebSocketTransport implements IChatTransport {
 
   // ── Messages ──
 
-  sendMessage(profileId: string, content: MessageContent, attachments?: Attachment[]): void {
-    this.wsSend({
+  canSendMessage(): boolean {
+    return this.ws?.readyState === WebSocket.OPEN
+  }
+
+  sendMessage(profileId: string, content: MessageContent, attachments?: Attachment[]): boolean {
+    const ws = this.ws
+    if (ws?.readyState !== WebSocket.OPEN) return false
+    ws.send(JSON.stringify({
       type: 'query',
       profileId,
       content,
       attachments: attachments?.length ? attachments : undefined,
-    })
+    }))
+    return true
   }
 
   async getHistory(profileId: string): Promise<StoredMessage[]> {

@@ -51,10 +51,6 @@ export const onebotPlugin = defineChannelPlugin({
           userInfo: JSON.stringify({ userId: args.userId, nickname: args.nickname, groupId: args.groupId }),
           sessionId: args.sessionId,
           sessionName: args.nickname,
-          sendUpdate: (msg: string) => service.sendTextMessage(
-            { userId: args.userId, groupId: args.groupId },
-            msg,
-          ).then(() => {}),
         });
         await onReceiveMessage(session, query, {
           ...args,

@@ -6,7 +6,7 @@ import { sessionManager } from "../Session/SessionManager";
 import { channelDataService } from "../Session/ChannelDataService";
 import { LoggerService, PrefixedLogger } from "../Core/LoggerService";
 import { config } from "../Core/Config";
-import { compareSemver, fetchLatestRelease, WEB_CHANNEL_ID, WEB_CHANNEL_TYPE } from "@sbot/shared";
+import { WEB_CHANNEL_ID, WEB_CHANNEL_TYPE } from "@sbot/shared";
 import { PluginLoader } from "./PluginLoader";
 import { channelPluginRegistry } from "./ChannelPluginRegistry";
 
@@ -30,35 +30,6 @@ async function filterEvent(eventId: string): Promise<boolean> {
     return true;
 }
 
-// ── 更新检查 ──────────────────────────────────────────────────────────────────
-
-async function checkForUpdate(sendMessage: (msg: string) => Promise<void>): Promise<void> {
-    const now = TimeUtils.now();
-    const checkUpdateTime = config.settings.checkUpdateTime ?? 0;
-    if (now < checkUpdateTime) return;
-
-    // 先更新时间，避免并发消息重复触发
-    config.setCheckUpdateTime(now + HourMilliseconds);
-
-    const latest = await fetchLatestRelease();
-    if (latest && compareSemver(config.pkg.version, latest.tag) < 0) {
-        const note = latest.releasenoteEn || latest.releasenoteZh;
-        const releasenoteSection = note ? `\n\n**What's new:**\n${note}` : '';
-        const message = [
-            `## 🎉 New version available: ${latest.tag}`,
-            ``,
-            `Current version: **v${config.pkg.version}**`,
-            ``,
-            `[View release notes](${latest.url})${releasenoteSection}`,
-        ].join('\n');
-        await sendMessage(message);
-        const next = new Date();
-        next.setDate(next.getDate() + 3);
-        next.setHours(0, 0, 0, 0);
-        config.setCheckUpdateTime(next.getTime());
-    }
-}
-
 // ── DB 辅助函数 ───────────────────────────────────────────────────────────────
 
 function hasChanged(row: Record<string, any>, data: Record<string, any>): boolean {
@@ -77,7 +48,7 @@ function parseSessionMetadata(raw: string | undefined): Record<string, any> {
 }
 
 async function doInitSession(channelId: string, ctx: import("channel.base").InitSessionContext): Promise<{ dbUserId: number; dbSessionId: number }> {
-    const { userId, userOpenId, userName, userInfo, sessionId, sessionName, sendUpdate, userAvatar, sessionAvatar, metadata } = ctx;
+    const { userId, userOpenId, userName, userInfo, sessionId, sessionName, userAvatar, sessionAvatar, metadata } = ctx;
     const userData: Record<string, any> = { userName, userInfo };
     if (userOpenId !== undefined) userData.openId = userOpenId;
     if (userAvatar !== undefined) userData.avatar = userAvatar;
@@ -95,7 +66,6 @@ async function doInitSession(channelId: string, ctx: import("channel.base").Init
         metadata,
     });
 
-    if (sendUpdate && config.settings.autoCheckUpdate !== false) checkForUpdate(sendUpdate).catch(() => {});
     return { dbUserId: dbUser.id, dbSessionId: dbSession.id };
 }
 

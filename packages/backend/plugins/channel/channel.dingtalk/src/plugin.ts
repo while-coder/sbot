@@ -54,7 +54,6 @@ export const dingtalkPlugin = defineChannelPlugin({
           userInfo: JSON.stringify({ staffId: userId, nick: args.senderNick }),
           sessionId: args.sessionId,
           sessionName: isGroup ? `group_${args.sessionId.slice(-8)}` : `p2p_${args.senderNick}`,
-          sendUpdate: (msg: string) => service.sendTextToSession(args.sessionId, msg).then(() => {}),
           // 群聊发送只需 conversationType（用 conversationId=sessionId 投递）；
           // 单聊还需 senderStaffId（batchSend 目标）。staffId 在 p2p 中稳定，避免群聊每条消息触发写库。
           metadata: isGroup

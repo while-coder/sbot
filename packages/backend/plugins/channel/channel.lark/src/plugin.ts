@@ -2,7 +2,7 @@ import {
   ASK_TOOL_NAME, defineChannelPlugin, ChannelPluginContext, IChannelService, ConfigFieldType,
   type MessageContent,
 } from "channel.base";
-import { LarkService, LarkReceiveIdType, LarkUserIdType, type LarkUserInfo, type LarkChatInfo, type LarkDomain } from "./LarkService";
+import { LarkService, LarkUserIdType, type LarkUserInfo, type LarkChatInfo, type LarkDomain } from "./LarkService";
 import { LarkMessageArgs, LarkActionArgs } from "./LarkSessionHandler";
 
 function buildLarkExtraInfo(userInfo: LarkUserInfo | undefined, chatId?: string, messageId?: string): string {
@@ -62,7 +62,6 @@ export const larkPlugin = defineChannelPlugin({
           userInfo: JSON.stringify(userInfo ?? {}),
           sessionId: args.sessionId,
           sessionName,
-          sendUpdate: (msg: string) => service.sendMarkdownMessage(LarkReceiveIdType.ChatId, args.sessionId, msg).then(() => {}, () => {}),
           userAvatar: userInfo?.avatar?.avatar_origin,
           sessionAvatar: chatInfo?.avatar || '',
         });

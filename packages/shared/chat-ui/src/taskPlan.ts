@@ -1,0 +1,42 @@
+import { MessageKind, MessageRole, type StoredMessage } from './types'
+
+export interface TaskPlanStep {
+  step: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
+function isTaskPlanStep(value: unknown): value is TaskPlanStep {
+  if (!value || typeof value !== 'object') return false
+  const { step, status } = value as Partial<TaskPlanStep>
+  return typeof step === 'string' && step.trim().length > 0
+    && (status === 'pending' || status === 'in_progress' || status === 'completed')
+}
+
+export function latestTaskPlan(messages: StoredMessage[]) {
+  const results = new Map<string, string>()
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const { kind, taskId, message } = messages[index]
+    if (kind === MessageKind.Archive || taskId) continue
+
+    if (message.role === MessageRole.Tool && message.status === 'success'
+      && message.tool_call_id && typeof message.content === 'string') {
+      results.set(message.tool_call_id, message.content)
+    }
+
+    const calls = message.role === MessageRole.AI ? message.tool_calls ?? [] : []
+    for (let callIndex = calls.length - 1; callIndex >= 0; callIndex--) {
+      const call = calls[callIndex]
+      if (call.name !== 'update_plan') continue
+      const result = results.get(call.id)
+      if (!result) continue
+      try {
+        const { plan } = JSON.parse(result) as { plan?: unknown }
+        if (Array.isArray(plan) && plan.length > 0 && plan.every(isTaskPlanStep)) {
+          return { callId: call.id, steps: plan }
+        }
+      } catch {
+        // Ignore malformed tool results in the conversation history.
+      }
+    }
+  }
+}

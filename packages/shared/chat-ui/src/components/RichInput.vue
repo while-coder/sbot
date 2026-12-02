@@ -19,6 +19,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   submit: []
   files: [files: File[]]
+  'content-change': [hasText: boolean]
 }>()
 
 // ── Slash command menu ──
@@ -123,7 +124,10 @@ const editor = useEditor({
       return false
     },
   },
-  onUpdate: updateSlashMenu,
+  onUpdate: () => {
+    updateSlashMenu()
+    emit('content-change', getContent().content.length > 0)
+  },
   onSelectionUpdate: updateSlashMenu,
   onBlur: () => { setTimeout(closeMenu, 120) },
 })
@@ -131,6 +135,7 @@ const editor = useEditor({
 watch(() => props.placeholder, (val) => {
   const ext = editor.value?.extensionManager.extensions.find(e => e.name === 'placeholder')
   if (ext) ext.options.placeholder = val
+  editor.value?.view.dispatch(editor.value.state.tr)
 })
 
 onBeforeUnmount(() => {

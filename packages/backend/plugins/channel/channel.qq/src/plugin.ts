@@ -54,7 +54,6 @@ export const qqPlugin = defineChannelPlugin({
           userInfo: JSON.stringify({ userOpenId: args.userOpenId, groupOpenId: args.groupOpenId }),
           sessionId: args.sessionId,
           sessionName: args.chatType === 'group' ? `group_${args.groupOpenId?.slice(-8)}` : `c2c_${args.userOpenId.slice(-8)}`,
-          sendUpdate: (msg: string) => service.sendMarkdownOrText(args.sessionId, msg).then(() => {}),
         });
         await onReceiveMessage(session, query, {
           ...args,

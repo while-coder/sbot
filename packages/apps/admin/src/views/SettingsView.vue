@@ -4,17 +4,14 @@ import { useI18n } from 'vue-i18n'
 import { apiFetch } from '@/shared/api'
 import { store } from '@/shared/store'
 import { settingsManager } from '@/managers/settingsManager'
-import { SButton, SInput, STextarea, SCard, SFormItem, SCheckCard, SPageToolbar, SPageContent, toast, confirm } from '@qingfeng346/ui-kit'
+import { SButton, SInput, STextarea, SCard, SFormItem, SPageToolbar, SPageContent, toast, confirm } from '@qingfeng346/ui-kit'
 const { t } = useI18n()
 
 
 const httpPort = ref<number | ''>('')
 const httpUrl = ref('')
 const maxImageSize = ref<number | ''>('')
-const autoApproveAllTools = ref(false)
-const autoApproveToolsText = ref('')
 const startupCommands = ref<string[]>([])
-const autoCheckUpdate = ref(true)
 const contextFileNames = ref<string[]>([])
 const shutdownLoading = ref(false)
 
@@ -22,10 +19,7 @@ watch(() => store.settings, (s) => {
   httpPort.value = s.httpPort ?? ''
   httpUrl.value = s.httpUrl || ''
   maxImageSize.value = s.maxImageSize ?? ''
-  autoApproveAllTools.value = s.autoApproveAllTools ?? false
-  autoApproveToolsText.value = (s.autoApproveTools ?? []).join(', ')
   startupCommands.value = [...(s.startupCommands ?? [])]
-  autoCheckUpdate.value = s.autoCheckUpdate !== false
   contextFileNames.value = [...(s.contextFileNames ?? [])]
 }, { immediate: true, deep: true })
 
@@ -83,20 +77,13 @@ const portMismatch = computed(() => {
 
 async function save() {
   try {
-    const tools = autoApproveToolsText.value
-      .split(',')
-      .map(s => s.trim())
-      .filter(Boolean)
     const cmds = startupCommands.value.filter(s => s.trim())
     const ctxNames = contextFileNames.value.map(s => s.trim()).filter(Boolean)
     const res = await apiFetch('/api/settings/general', 'PUT', {
       httpPort: httpPort.value === '' ? undefined : Number(httpPort.value),
       httpUrl: httpUrl.value.trim() || undefined,
       maxImageSize: maxImageSize.value === '' ? undefined : Number(maxImageSize.value),
-      autoApproveAllTools: autoApproveAllTools.value,
-      autoApproveTools: tools,
       startupCommands: cmds,
-      autoCheckUpdate: autoCheckUpdate.value,
       contextFileNames: ctxNames,
     })
     settingsManager.apply(res.data)
@@ -247,12 +234,6 @@ function fmtItem(category: string, item: any): string {
           </SButton>
         </div>
       </SCard>
-      <SCard :title="t('settings.version_updates')">
-        <SCheckCard v-model:checked="autoCheckUpdate">
-          {{ t('settings.auto_check_update') }}
-        </SCheckCard>
-        <div class="form-hint" style="margin-top:6px">{{ t('settings.auto_check_update_hint') }}</div>
-      </SCard>
       <SCard :title="t('settings.context_discovery')">
         <div class="form-hint">{{ t('settings.context_discovery_hint') }}</div>
         <div
@@ -272,12 +253,6 @@ function fmtItem(category: string, item: any): string {
           <SButton type="text" size="small" :title="t('common.delete')" class="draggable-row-remove" @click="removeContextFileName(index)">✕</SButton>
         </div>
         <SButton type="outline" size="small" @click="addContextFileName">{{ t('settings.context_file_names_add') }}</SButton>
-      </SCard>
-      <SCard :title="t('settings.tool_approval')">
-        <SCheckCard v-model:checked="autoApproveAllTools">
-          {{ t('settings.auto_approve_all') }}
-        </SCheckCard>
-        <div class="form-hint" style="margin-top:6px">{{ t('settings.auto_approve_all_hint') }}</div>
       </SCard>
       <SCard :title="t('settings.startup_commands')">
         <div class="form-hint">{{ t('settings.startup_commands_hint') }}</div>

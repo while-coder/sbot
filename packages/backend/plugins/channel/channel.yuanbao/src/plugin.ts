@@ -64,7 +64,6 @@ export const yuanbaoPlugin = defineChannelPlugin({
           sessionName: args.chatType === 'group'
             ? (args.groupName || `group_${args.groupCode?.slice(-8)}`)
             : `c2c_${args.senderId.slice(-8)}`,
-          sendUpdate: message => service.sendTextToSession(args.sessionId, message),
           metadata: {
             chatType: args.chatType,
             senderId: args.senderId,

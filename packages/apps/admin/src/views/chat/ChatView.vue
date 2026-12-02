@@ -14,8 +14,15 @@ import MemoryListModal from '@/components/modals/MemoryListModal.vue'
 
 const { t } = useI18n()
 const transport = new WebSocketTransport()
+const SESSION_KEY = 'sbot:admin:active-session'
+const initialSessionId = sessionStorage.getItem(SESSION_KEY)
 const agendaListModal = ref<InstanceType<typeof AgendaListModal>>()
 const memoryListModal = ref<InstanceType<typeof MemoryListModal>>()
+
+function rememberSession(id: string | null) {
+  if (id === null) sessionStorage.removeItem(SESSION_KEY)
+  else sessionStorage.setItem(SESSION_KEY, id)
+}
 
 function openAgenda(session: SessionItem) {
   if (!session.agenda) return
@@ -29,19 +36,71 @@ function openMemory(session: SessionItem) {
 </script>
 
 <template>
-  <ChatView :transport="transport" :show-attachments="true">
-    <template #status-actions="{ session }">
-      <SButton v-if="session?.agenda" type="outline" size="small" @click="openAgenda(session)">
-        {{ t('agenda.title') }}
-      </SButton>
-      <SButton v-if="session?.memory" type="outline" size="small" @click="openMemory(session)">
-        {{ t('memory.title') }}
-      </SButton>
-    </template>
-  </ChatView>
+  <main class="admin-chat" :aria-label="t('nav.chat')">
+    <ChatView
+      :transport="transport"
+      :labels="{ settings: t('nav.session_status') }"
+      :initial-session-id="initialSessionId"
+      :initial-session-bar-width="248"
+      @session-change="rememberSession"
+    >
+      <template #session-sidebar-heading>
+        <h2 class="history-heading">{{ t('nav.chat_history') }}</h2>
+      </template>
+      <template #status-actions="{ session }">
+        <SButton v-if="session?.agenda" type="outline" size="small" @click="openAgenda(session)">
+          {{ t('agenda.title') }}
+        </SButton>
+        <SButton v-if="session?.memory" type="outline" size="small" @click="openMemory(session)">
+          {{ t('memory.title') }}
+        </SButton>
+      </template>
+    </ChatView>
+  </main>
   <AgendaListModal ref="agendaListModal" />
   <MemoryListModal ref="memoryListModal" />
 </template>
+
+<style scoped>
+.admin-chat {
+  height: 100%;
+  background: var(--sui-bg);
+}
+.history-heading {
+  padding: 18px 16px 14px;
+  color: var(--sui-fg);
+  font-size: 15px;
+  font-weight: 650;
+}
+.admin-chat :deep(.chatui-session-bar-header) {
+  padding: 0 12px 10px;
+  border-bottom: 0;
+}
+.admin-chat :deep(.chatui-session-bar-search) {
+  margin: 0 12px 6px;
+  border: 1px solid var(--chatui-border);
+  border-radius: 7px;
+  background: var(--chatui-bg);
+}
+.admin-chat :deep(.chatui-session-bar-search:focus-within) {
+  border-color: var(--chatui-border-focus);
+}
+.admin-chat :deep(.chatui-session-list) {
+  padding-inline: 8px;
+}
+.admin-chat :deep(.chatui-messages) {
+  max-width: 872px;
+  margin-inline: auto;
+  padding: 16px;
+}
+.admin-chat :deep(.chatui-input-wrap > *) {
+  max-width: 840px;
+  margin-inline: auto;
+}
+@media (max-width: 768px) {
+  .admin-chat :deep(.chatui-messages) { padding: 12px 8px; }
+}
+</style>
 
 <!--
   Dark theme overrides for all --chatui-* tokens used by @sbot/chat-ui components.

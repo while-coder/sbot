@@ -655,11 +655,10 @@ onMounted(runQuery)
             <span>~</span>
             <input v-model="endDate" type="date" class="date-input" :min="startDate" @change="onDateChange" />
           </div>
-
-          <SSelect v-model:value="granularity" size="small" class="granularity-select" :options="granularityOptions" @change="runQuery" />
         </div>
 
         <div class="query-row">
+          <SSelect v-model:value="granularity" size="small" class="granularity-select" :options="granularityOptions" @change="runQuery" />
           <SSelect v-model:value="agentId" size="small" class="filter-select" :options="agentFilterOptions" @change="runQuery" />
           <SSelect v-model:value="modelId" size="small" class="filter-select" :options="modelFilterOptions" @change="runQuery" />
           <SSelect v-model:value="provider" size="small" class="filter-select" :options="providerFilterOptions" @change="runQuery" />
@@ -899,8 +898,9 @@ onMounted(runQuery)
   font-size: var(--sui-fs-sm);
 }
 
-.filter-select { min-width: 170px; }
-.granularity-select { min-width: 110px; }
+.filter-select { flex: 0 1 170px; }
+.granularity-select { flex: 0 1 110px; }
+.query-row :deep(.s-single-select > .s-select) { width: 100%; }
 .query-actions { display: flex; gap: var(--sui-sp-2); margin-left: auto; }
 
 .summary-grid {

@@ -17,7 +17,8 @@ export interface IChatTransport {
   deleteSession(profileId: string): Promise<void>
   updateSession(profileId: string, patch: Partial<SessionItem>): Promise<void>
 
-  sendMessage(profileId: string, content: MessageContent, attachments?: Attachment[]): void
+  canSendMessage(): boolean | Promise<boolean>
+  sendMessage(profileId: string, content: MessageContent, attachments?: Attachment[]): boolean | Promise<boolean>
   getHistory(profileId: string): Promise<StoredMessage[]>
   clearHistory(profileId: string): Promise<void>
 

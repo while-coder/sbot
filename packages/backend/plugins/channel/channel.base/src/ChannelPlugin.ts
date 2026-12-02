@@ -38,7 +38,6 @@ export interface InitSessionContext {
   sessionId: string;
   sessionName?: string;
   sessionAvatar?: string;
-  sendUpdate?: (msg: string) => Promise<void>;
   /** 渠道私有会话状态，持久化到 channel_session.metadata（JSON）。重启后可经 loadSessions 取回。 */
   metadata?: Record<string, any>;
 }

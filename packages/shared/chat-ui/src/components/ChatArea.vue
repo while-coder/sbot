@@ -17,6 +17,9 @@ import AskForm from './AskForm.vue'
 
 const props = withDefaults(defineProps<{
   messages: StoredMessage[]
+  isDraft: boolean
+  submitMessage: (content: ContentPart[], attachments: Attachment[]) => Promise<boolean>
+  sendError: string
   isStreaming: boolean
   steeringPending?: boolean
   streamingContent: DisplayContent
@@ -26,7 +29,6 @@ const props = withDefaults(defineProps<{
   tasksUrlPrefix?: string | null
   labels?: ChatLabels
   showAttachments?: boolean
-  hasSaver: boolean
   fetchThinks?: (url: string) => Promise<any>
   autoApprove?: boolean
   commands?: CommandInfo[]
@@ -54,7 +56,6 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  send: [content: ContentPart[], attachments: Attachment[]]
   approve: [payload: ToolApprovalPayload]
   answer: [payload: AskAnswerPayload]
   abort: []
@@ -77,6 +78,8 @@ const richInputRef = ref<InstanceType<typeof RichInput>>()
 const messagesEl = ref<HTMLElement | null>(null)
 const fileInputEl = ref<HTMLInputElement | null>(null)
 const isDragging = ref(false)
+const hasText = ref(false)
+const isSubmitting = ref(false)
 const shouldStickToBottom = ref(true)
 let dragLeaveTimer: ReturnType<typeof setTimeout> | null = null
 let scrollFrame = 0
@@ -95,6 +98,7 @@ const attachmentPreviews = computed(() => {
     }
   })
 })
+const canSend = computed(() => !isSubmitting.value && !isReading.value && (hasText.value || attachments.value.length > 0))
 
 // ── Scrolling ──
 
@@ -156,14 +160,25 @@ function onInputBarDrop(e: DragEvent) {
 
 // ── Send ──
 
-function send() {
+async function send() {
   const input = richInputRef.value
-  if (!input || !props.hasSaver || isReading.value) return
+  if (!input || !canSend.value) return
   const { content } = input.getContent()
   if (content.length === 0 && attachments.value.length === 0) return
-  const files = drainAttachments()
-  input.clear()
-  emit('send', content, files)
+  isSubmitting.value = true
+  try {
+    if (await props.submitMessage(content, [...attachments.value])) {
+      drainAttachments()
+      input.clear()
+    }
+  } finally {
+    isSubmitting.value = false
+    nextTick(focusInput)
+  }
+}
+
+function focusInput() {
+  richInputRef.value?.focus()
 }
 
 onBeforeUnmount(() => {
@@ -171,13 +186,14 @@ onBeforeUnmount(() => {
   if (scrollFrame) cancelAnimationFrame(scrollFrame)
 })
 
-defineExpose({ scrollToBottom })
+defineExpose({ scrollToBottom, focusInput })
 </script>
 
 <template>
-  <div class="chatui-chat-area">
+  <div class="chatui-chat-area" :class="{ 'chatui-chat-area--draft': isDraft }">
+    <h1 v-if="isDraft" class="chatui-draft-title">{{ L.newSessionPrompt }}</h1>
     <!-- Messages -->
-    <div ref="messagesEl" class="chatui-messages-scroll" @scroll.passive="updateStickToBottom">
+    <div v-else ref="messagesEl" class="chatui-messages-scroll" @scroll.passive="updateStickToBottom">
       <MessageList
         :messages="messages"
         :thinks-url-prefix="thinksUrlPrefix"
@@ -191,6 +207,8 @@ defineExpose({ scrollToBottom })
 
     <!-- Input bar (card) -->
     <div class="chatui-input-wrap" :class="{ 'chatui-compact': isCompact }">
+      <p v-if="sendError" class="chatui-send-error" role="alert">{{ sendError }}</p>
+      <p v-if="isDraft && isSubmitting" class="chatui-attachment-status" role="status">{{ L.loading }}</p>
       <div v-if="pendingToolCall" class="chatui-input-approval">
         <ToolApprovalBar
           :tool-call="pendingToolCall"
@@ -211,6 +229,8 @@ defineExpose({ scrollToBottom })
       <div
         class="chatui-input-card"
         :class="{ 'chatui-drag-over': isDragging }"
+        :aria-busy="isSubmitting"
+        :inert="isSubmitting"
         @dragover="onInputBarDragOver"
         @dragleave="onInputBarDragLeave"
         @drop.capture="isDragging = false"
@@ -245,8 +265,9 @@ defineExpose({ scrollToBottom })
         <!-- Editor -->
         <RichInput
           ref="richInputRef"
-          :placeholder="L.inputPlaceholder"
+          :placeholder="isDraft ? L.newSessionPlaceholder : L.inputPlaceholder"
           :commands="commands"
+          @content-change="hasText = $event"
           @submit="send"
           @files="addFiles"
         />
@@ -305,7 +326,7 @@ defineExpose({ scrollToBottom })
             </button>
             <button
               class="chatui-send-btn"
-              :disabled="!hasSaver || isReading"
+              :disabled="!canSend"
               :title="L.send"
               @click="send"
             >
@@ -319,7 +340,7 @@ defineExpose({ scrollToBottom })
       </div>
 
       <!-- Below-card session config row -->
-      <div v-if="hasSaver" class="chatui-input-config">
+      <div class="chatui-input-config" :inert="isSubmitting">
         <span v-if="steeringPending" class="chatui-input-config-item" role="status">{{ L.steeringPending }}</span>
         <div v-if="!hideSaverSelect" class="chatui-input-config-item">
           <span class="chatui-input-config-label">{{ L.storage }}</span>
@@ -361,6 +382,41 @@ defineExpose({ scrollToBottom })
 <style scoped>
 .chatui-chat-area {
   flex: 1; display: flex; flex-direction: column; overflow: hidden;
+}
+.chatui-chat-area--draft {
+  display: grid;
+  grid-template-rows: minmax(16px, 2fr) auto auto minmax(16px, 3fr);
+  gap: clamp(12px, 3vh, 36px);
+  overflow-y: auto;
+  background: radial-gradient(ellipse at 50% 95%, color-mix(in srgb, var(--chatui-accent) 11%, transparent), transparent 62%);
+}
+.chatui-draft-title {
+  grid-row: 2;
+  margin: 0 12px;
+  text-align: center;
+  font-size: clamp(22px, 3vw, 36px);
+  font-weight: 600;
+  line-height: 1.25;
+}
+.chatui-chat-area--draft .chatui-input-wrap {
+  grid-row: 3;
+  box-sizing: border-box;
+  width: min(100%, 880px);
+  justify-self: center;
+  background: transparent;
+  border: 0;
+}
+.chatui-chat-area--draft .chatui-input-card {
+  padding: 14px;
+  background: var(--chatui-bg-surface);
+}
+.chatui-chat-area--draft :deep(.tiptap) {
+  min-height: 68px;
+}
+.chatui-send-error {
+  margin: 0 0 8px;
+  color: var(--chatui-btn-danger, #ef4444);
+  overflow-wrap: anywhere;
 }
 .chatui-messages-scroll {
   flex: 1; overflow-y: auto;

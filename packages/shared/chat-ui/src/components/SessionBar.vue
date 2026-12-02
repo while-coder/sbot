@@ -103,6 +103,7 @@ function formatSessionCreatedAt(value?: number): string {
 
 <template>
   <div class="chatui-session-bar" :style="barStyle">
+    <slot name="heading" />
     <div v-if="showHeader" class="chatui-session-bar-header">
       <SButton type="outline" size="small" block @click="emit('newSession')">{{ L.newSession }}</SButton>
     </div>

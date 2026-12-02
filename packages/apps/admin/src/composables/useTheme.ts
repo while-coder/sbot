@@ -1,22 +1,25 @@
-import { ref } from 'vue'
+import { computed, ref, watchEffect } from 'vue'
 
-const isDark = ref<boolean>(false)
+type ThemeMode = 'light' | 'dark' | 'system'
 
-function detectDark(): boolean {
-  return document.documentElement.getAttribute('data-theme') === 'dark'
+const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
+const systemDark = ref(systemTheme.matches)
+const savedTheme = localStorage.getItem('sbot-theme')
+const themeMode = ref<ThemeMode>(savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'system')
+const isDark = computed(() => themeMode.value === 'system' ? systemDark.value : themeMode.value === 'dark')
+
+systemTheme.addEventListener('change', event => { systemDark.value = event.matches })
+watchEffect(() => {
+  document.documentElement.setAttribute('data-theme', isDark.value ? 'dark' : 'light')
+})
+
+function setThemeMode(mode: ThemeMode) {
+  themeMode.value = mode
+  localStorage.setItem('sbot-theme', mode)
 }
 
-isDark.value = detectDark()
-
-// Observe runtime <html data-theme="..."> mutations so reactivity stays in sync
-const observer = new MutationObserver(() => {
-  const next = detectDark()
-  if (next !== isDark.value) isDark.value = next
-})
-observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-
 export function useTheme() {
-  return { isDark }
+  return { isDark, themeMode, setThemeMode }
 }
 
 export { isDark }

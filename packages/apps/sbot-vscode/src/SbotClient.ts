@@ -309,14 +309,18 @@ export class SbotClient {
 
   // ── WebSocket commands ──
 
-  send(profileId: string, msg: Record<string, any>): void {
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ ...msg, profileId }));
-    }
+  canSendMessage(): boolean {
+    return this.ws?.readyState === WebSocket.OPEN;
   }
 
-  sendMessage(profileId: string, content: any, attachments?: any[], workPath?: string): void {
-    this.send(profileId, {
+  send(profileId: string, msg: Record<string, any>): boolean {
+    if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify({ ...msg, profileId }));
+    return true;
+  }
+
+  sendMessage(profileId: string, content: any, attachments?: any[], workPath?: string): boolean {
+    return this.send(profileId, {
       type: WsCommandType.Query,
       content,
       attachments: attachments?.length ? attachments : undefined,

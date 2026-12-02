@@ -43,7 +43,7 @@ sbot 运行时配置目录是 `~/.sbot/`。处理配置问题时只需要围绕�
 
 `settings.json` 加载时只保留白名单字段；多余字段会被删除并回写。白名单：
 
-`httpPort`, `httpUrl`, `autoApproveTools`, `autoApproveAllTools`, `startupCommands`, `checkUpdateTime`, `maxImageSize`, `contextFileNames`, `models`, `savers`, `memoryProfiles`, `agendaProfiles`, `channels`, `plugins`
+`httpPort`, `httpUrl`, `autoApproveTools`, `autoApproveAllTools`, `startupCommands`, `maxImageSize`, `contextFileNames`, `models`, `savers`, `memoryProfiles`, `agendaProfiles`, `channels`, `plugins`
 
 先用 `GET /api/settings` 读取总览；响应会包含 settings 和从 `agents/` 目录动态注入的 Agent 列表。挑选模型 ID 时用 `POST /api/models/available`，不要只靠记忆填写 provider 的模型名。
 
@@ -293,4 +293,3 @@ DELETE /api/agendas/:id
 | MCP 工具没刷新 | 全局 MCP 未走 `/api/mcp`，或 Agent 专属 MCP 需要重建对应 Agent |
 | memory/agenda 没启用 | profile 不存在、`enabled=false`，或 model 引用无效 |
 | Web channel 删除后又出现 | `ensureWebChannel()` 会自动补回 |
-| `checkUpdateTime=0` 后立刻检查更新 | 这是设计行为，0/undefined 表示立即检查 |

@@ -106,7 +106,6 @@ export const wechatPlugin = defineChannelPlugin({
           userInfo: JSON.stringify({ userid: userId }),
           sessionId: args.sessionId,
           sessionName: args.sessionId,
-          sendUpdate: (msg: string) => service.sendTextMessage(userId, msg).then(() => {}),
         });
         await onReceiveMessage(session, query, { ...args, extraInfo: buildWechatExtraInfo(userId) });
       },

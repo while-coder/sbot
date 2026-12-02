@@ -13,9 +13,9 @@ type SaverResolver = (req: Request) => Promise<{ saverId: string; threadId: stri
 
 export class DataRoutes {
     private formatMessages(items: StoredMessage[]) {
-        return Promise.all(items.map(async ({ id, message: { content, role, tool_calls, tool_call_id, name }, createdAt, thinkId, taskId, kind }) => ({
+        return Promise.all(items.map(async ({ id, message: { content, role, tool_calls, tool_call_id, name, status }, createdAt, thinkId, taskId, kind }) => ({
             id,
-            message: { role, content: await displayMessageAttachments(content), tool_calls, tool_call_id, name },
+            message: { role, content: await displayMessageAttachments(content), tool_calls, tool_call_id, name, status },
             createdAt,
             thinkId,
             taskId,

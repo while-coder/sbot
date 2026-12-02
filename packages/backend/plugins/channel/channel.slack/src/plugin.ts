@@ -48,7 +48,6 @@ export const slackPlugin = defineChannelPlugin({
           userInfo: JSON.stringify(userInfo ?? {}),
           sessionId: args.sessionId,
           sessionName: args.sessionId,
-          sendUpdate: (msg: string) => service.sendMessage(args.sessionId, msg, args.threadTs).then(() => {}),
         });
         await onReceiveMessage(session, query, { ...args, extraInfo: buildSlackExtraInfo(userInfo) });
       },

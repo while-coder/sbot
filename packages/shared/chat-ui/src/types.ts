@@ -110,6 +110,9 @@ export interface Attachment {
 
 export interface ChatLabels {
   send?: string
+  sendFailed?: string
+  newSessionPrompt?: string
+  newSessionPlaceholder?: string
   steeringPending?: string
   inputPlaceholder?: string
   stop?: string
@@ -124,6 +127,10 @@ export interface ChatLabels {
   think?: string
   toolCalls?: string
   toolResult?: string
+  taskPlan?: string
+  taskPlanPending?: string
+  taskPlanInProgress?: string
+  taskPlanCompleted?: string
   noHistory?: string
   dateToday?: string
   dateYesterday?: string
@@ -318,6 +325,7 @@ export interface CreateSessionOpts {
   saver?: string
   name?: string
   workPath?: string
+  autoApproveAllTools?: boolean
 }
 
 // ── Token usage ──
@@ -472,6 +480,7 @@ export interface AppSettings {
   agents: Record<string, { name?: string; type?: string; model?: string }>
   savers: Record<string, { name: string }>
   models?: Record<string, { contextWindow?: number }>
+  channels?: Record<string, { agent?: string; saver?: string; agenda?: string | null; memory?: string | null }>
 }
 
 // ── Session status (pending state on reconnect) ──

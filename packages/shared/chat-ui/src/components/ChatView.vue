@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import type {
-  ChatLabels, SessionItem, AppSettings,
+  ChatLabels, SessionItem, AppSettings, CreateSessionOpts,
   StoredMessage, UsageInfo, UsageData, MessageContent, Attachment,
   ToolCallEvent, ToolApprovalPayload,
   AskEvent, AskAnswerPayload,
@@ -10,9 +10,11 @@ import type {
 import { MessageRole, ChatEventType, MessageKind } from '../types'
 import type { IChatTransport, CommandInfo } from '../transport'
 import { resolveLabels, tpl } from '../labels'
+import { latestTaskPlan } from '../taskPlan'
 import { provideCompact, useCompactProvider } from '../composables/useCompact'
 import SessionBar from './SessionBar.vue'
 import StatusBar from './StatusBar.vue'
+import TaskPlanPanel from './TaskPlanPanel.vue'
 import ChatArea from './ChatArea.vue'
 import PathPickerModal from './PathPickerModal.vue'
 import WorkbenchPanel from './WorkbenchPanel.vue'
@@ -25,6 +27,8 @@ const props = withDefaults(defineProps<{
   showWorkbench?: boolean
   alwaysCompact?: boolean
   layoutMode?: ChatLayoutMode
+  initialSessionId?: string | null
+  initialSessionBarWidth?: number
   fixedWorkPath?: string
   workPathLocked?: boolean
   /** 内置 agent 白名单：仅允许在这些 agent 间切换，非法值一律对齐到第一项；不传则保持原有行为 */
@@ -36,11 +40,16 @@ const props = withDefaults(defineProps<{
   showWorkbench: true,
   alwaysCompact: false,
   layoutMode: 'auto',
+  initialSessionBarWidth: 180,
   fixedWorkPath: '',
   workPathLocked: false,
   builtinAgentIds: () => [],
   hideSaverSelect: false,
 })
+
+const emit = defineEmits<{
+  sessionChange: [id: string | null]
+}>()
 
 const L = computed(() => resolveLabels(props.labels))
 
@@ -51,6 +60,12 @@ const CHAT_VIEW_STATE_KEY = 'sbot:chatview:state:v1'
 const sessions          = ref<SessionItem[]>([])
 const activeProfileId   = ref<string | null>(null)
 const settings          = ref<AppSettings>({ agents: {}, savers: {} })
+const draftConfig       = ref<Omit<CreateSessionOpts, 'name'>>({})
+const composerKey       = ref(0)
+const startingSession   = ref(false)
+const sendError         = ref('')
+let draftOpened = false
+let disposed = false
 
 const messages          = ref<StoredMessage[]>([])
 const isStreaming       = ref(false)
@@ -78,9 +93,11 @@ const sidebarOpen   = ref(false)
 const settingsOpen  = ref(false)
 const compactMenuOpen = ref(false)
 const rightPanelOpen  = ref(loadRightPanelOpenState())
+const taskPlanOpen    = ref(false)
+let autoOpenTaskPlan  = true
 const rightPanelWidth = ref(420)
 const rightPanelResizing = ref(false)
-const sessionBarWidth = ref(180)
+const sessionBarWidth = ref(props.initialSessionBarWidth)
 const sessionBarResizing = ref(false)
 const sessionSearch = ref('')
 const sessionHighlightIndex = ref(0)
@@ -102,6 +119,12 @@ const activeSession = computed<SessionItem | null>(
 )
 
 const hasSaver = computed(() => activeSession.value != null)
+const isDraft = computed(() => activeProfileId.value === null)
+const draftAgent = computed(() => {
+  const agent = draftConfig.value.agent ?? ''
+  if (!props.builtinAgentIds.length || props.builtinAgentIds.includes(agent)) return agent
+  return props.builtinAgentIds[0]
+})
 
 const thinksUrlPrefix = computed(() =>
   activeProfileId.value ? props.transport.getThinksUrlPrefix(activeProfileId.value) : null,
@@ -118,7 +141,7 @@ const contextWindow = computed<number | undefined>(() => {
 })
 
 const effectiveWorkPath = computed(() =>
-  props.workPathLocked ? props.fixedWorkPath : (activeSession.value?.workPath || ''),
+  props.workPathLocked ? props.fixedWorkPath : ((isDraft.value ? draftConfig.value.workPath : activeSession.value?.workPath) || ''),
 )
 
 const fetchThinks = computed(() => props.transport.fetchThinks?.bind(props.transport))
@@ -169,6 +192,17 @@ const archivedCount = computed(() => messages.value.filter(m => m.kind === Messa
 const displayedMessages = computed<StoredMessage[]>(() =>
   showArchived.value ? messages.value : messages.value.filter(m => m.kind !== MessageKind.Archive),
 )
+const taskPlan = computed(() => latestTaskPlan(messages.value))
+const showTaskPlan = computed(() => taskPlanOpen.value && !!taskPlan.value)
+const showRightPanel = computed(() => !isDraft.value && props.showWorkbench && rightPanelOpen.value && !showTaskPlan.value)
+
+watch(taskPlan, (current, previous) => {
+  if (!current) taskPlanOpen.value = false
+  else if (autoOpenTaskPlan && current.callId !== previous?.callId) {
+    taskPlanOpen.value = true
+    autoOpenTaskPlan = false
+  }
+})
 
 const rightPanelStyle = computed(() =>
   compactMode.value
@@ -190,6 +224,9 @@ function handleEvent(evt: ChatEvent) {
       if (evt.data.steered) {
         pendingSteers.value = Math.max(0, pendingSteers.value - 1)
         streamingContent.value = ''
+      } else {
+        taskPlanOpen.value = false
+        autoOpenTaskPlan = true
       }
       messages.value.push({ message: { role: MessageRole.Human, content: evt.data.content }, createdAt: Date.now() / 1000, kind: MessageKind.Normal })
       nextTick(() => chatAreaRef.value?.scrollToBottom(true))
@@ -286,7 +323,9 @@ function resetStreamState() {
 // ── Session actions ──
 
 function selectSession(id: string) {
-  if (activeProfileId.value !== id) activeProfileId.value = id
+  if (startingSession.value || activeProfileId.value === id) return
+  if (isDraft.value) composerKey.value++
+  activeProfileId.value = id
 }
 
 function setSidebarOpen(open: boolean) {
@@ -423,7 +462,9 @@ function setRightPanelOpen(open: boolean, persist = true) {
 }
 
 function toggleRightPanel() {
-  setRightPanelOpen(!rightPanelOpen.value)
+  const open = !showRightPanel.value
+  taskPlanOpen.value = false
+  setRightPanelOpen(open)
   if (rightPanelOpen.value && compactMode.value) {
     sidebarOpen.value = false
     settingsOpen.value = false
@@ -485,12 +526,17 @@ function stopSessionBarResize() {
 }
 
 watch(activeProfileId, async (id) => {
+  emit('sessionChange', id)
   const gen = ++loadGeneration
   resetStreamState()
+  sendError.value = ''
+  taskPlanOpen.value = false
+  autoOpenTaskPlan = true
   messages.value = []
   usage.value = null
   showArchived.value = false
-  if (!id) return
+  // The first query starts after this reset. There is no history to restore yet.
+  if (!id || startingSession.value) return
   await Promise.all([loadHistory(gen), loadUsage(gen), restoreSessionStatus(gen)])
 })
 
@@ -553,7 +599,13 @@ async function onDeleteSession(id: string) {
     await props.transport.deleteSession(id)
     sessions.value = sessions.value.filter(s => s.id !== id)
     if (activeProfileId.value === id) {
-      activeProfileId.value = sessions.value[0]?.id ?? null
+      const nextSession = sessions.value[0]
+      if (nextSession) activeProfileId.value = nextSession.id
+      else {
+        draftConfig.value = {}
+        composerKey.value++
+        activeProfileId.value = null
+      }
     }
   } catch (e) {
     console.error('[ChatView] deleteSession', e)
@@ -570,23 +622,21 @@ async function onRenameSession(id: string, name: string) {
   }
 }
 
-async function createNewSession() {
-  try {
-    const res = await props.transport.createSession(
-      props.builtinAgentIds.length ? { name: '', agent: props.builtinAgentIds[0] } : { name: '' },
-    )
-    sessions.value = await props.transport.listSessions()
-    if (props.builtinAgentIds.length) void enforceBuiltinAgents(sessions.value)
-    activeProfileId.value = res.id
-    sidebarOpen.value = false
-    settingsOpen.value = false
-    compactMenuOpen.value = false
-  } catch (e) {
-    console.error('[ChatView] createSession', e)
+function openNewSession() {
+  if (startingSession.value) return
+  draftOpened = true
+  if (!isDraft.value) {
+    draftConfig.value = {}
+    composerKey.value++
+    activeProfileId.value = null
   }
+  sidebarOpen.value = false
+  settingsOpen.value = false
+  compactMenuOpen.value = false
+  nextTick(() => chatAreaRef.value?.focusInput())
 }
 
-function sessionTitleFromFirstMessage(text: string): string | null {
+function sessionTitleFromFirstMessage(text: string): string {
   const normalized = text
     .replace(/\s+/g, ' ')
     .replace(/^#{1,6}\s+/, '')
@@ -604,7 +654,7 @@ async function renameSessionFromFirstMessage(id: string, text: string) {
   if (!session || session.name?.trim()) return
 
   const title = sessionTitleFromFirstMessage(text)
-  if (!title || title === session.name) return
+  if (title === session.name) return
 
   const previousName = session.name
   session.name = title
@@ -619,11 +669,15 @@ async function renameSessionFromFirstMessage(id: string, text: string) {
 // ── Config updates ──
 
 async function onUpdateConfig(field: string, value: unknown) {
-  const id = activeProfileId.value
-  if (!id) return
   // builtinAgentIds 模式下 agent 只能在白名单内切换（下拉已限制，此处防御本地状态漂移）
   if (field === 'agent' && props.builtinAgentIds.length
     && (typeof value !== 'string' || !props.builtinAgentIds.includes(value))) return
+  if (startingSession.value) return
+  const id = activeProfileId.value
+  if (!id) {
+    draftConfig.value = { ...draftConfig.value, [field]: value }
+    return
+  }
   try {
     const wireValue = value === undefined ? null : value
     await props.transport.updateSession(id, { [field]: wireValue } as Partial<SessionItem>)
@@ -658,21 +712,79 @@ function partsToDisplayText(parts: MessageContent): string {
   return text || '[attachment]'
 }
 
-function onSend(content: MessageContent, attachments: Attachment[]) {
-  const id = activeProfileId.value
-  if (!id || !hasSaver.value) return
-  if ((typeof content === 'string' ? !content : content.length === 0) && attachments.length === 0) return
+async function onSend(content: MessageContent, attachments: Attachment[]): Promise<boolean> {
+  if (startingSession.value) return false
+  if ((typeof content === 'string' ? !content : content.length === 0) && attachments.length === 0) return false
+
+  let id = activeProfileId.value
+  const isFirstMessage = !id
   const display = partsToDisplayText(content)
-  if (isStreaming.value) {
-    pendingSteers.value++
-  } else if (attachments.length === 0 && isCommandText(display)) {
-    messages.value.push({ message: { role: MessageRole.Human, content: display }, createdAt: Date.now() / 1000, kind: MessageKind.Normal })
-    nextTick(() => chatAreaRef.value?.scrollToBottom(true))
-  } else {
-    void renameSessionFromFirstMessage(id, display)
+  const transport = props.transport
+  sendError.value = ''
+
+  try {
+    if (!id) {
+      draftOpened = true
+      startingSession.value = true
+      if (!await transport.canSendMessage()) throw new Error(L.value.disconnected)
+      if (disposed) return false
+      const options = { ...draftConfig.value, agent: draftAgent.value, name: sessionTitleFromFirstMessage(display) }
+      const created = await transport.createSession(options)
+      if (disposed) return false
+      if (!created.id) throw new Error(L.value.createSession)
+      id = created.id
+      const defaults = settings.value.channels?.web
+      const session: SessionItem = {
+        id,
+        profileId: id,
+        name: options.name,
+        createdAt: Date.now() / 1000,
+        agent: options.agent || defaults?.agent || '',
+        saver: options.saver || defaults?.saver || '',
+        workPath: options.workPath,
+        autoApproveAllTools: options.autoApproveAllTools,
+        agenda: defaults?.agenda,
+        memory: defaults?.memory,
+      }
+      sessions.value = [session, ...sessions.value.filter(item => item.id !== id)]
+      activeProfileId.value = id
+      await nextTick()
+      if (disposed || activeProfileId.value !== id) return false
+    }
+
+    const isSteering = isStreaming.value
+    const isCommand = attachments.length === 0 && isCommandText(display)
+    if (isSteering) pendingSteers.value++
+    const commandEcho: StoredMessage | undefined = !isSteering && isCommand
+      ? { message: { role: MessageRole.Human, content: display }, createdAt: Date.now() / 1000, kind: MessageKind.Normal }
+      : undefined
+    if (commandEcho) {
+      messages.value.push(commandEcho)
+      nextTick(() => chatAreaRef.value?.scrollToBottom(true))
+    }
+    isStreaming.value = true
+    try {
+      const sent = await transport.sendMessage(id, content, attachments.length ? attachments : undefined)
+      if (!sent) throw new Error(L.value.disconnected)
+    } catch (e) {
+      if (activeProfileId.value === id) {
+        if (isSteering) pendingSteers.value = Math.max(0, pendingSteers.value - 1)
+        else isStreaming.value = false
+        if (commandEcho) {
+          const index = messages.value.indexOf(commandEcho)
+          if (index >= 0) messages.value.splice(index, 1)
+        }
+      }
+      throw e
+    }
+    if (!isFirstMessage && !isSteering && !isCommand) void renameSessionFromFirstMessage(id, display)
+    return true
+  } catch (e) {
+    if (activeProfileId.value === id) sendError.value = tpl(L.value.sendFailed, { message: e instanceof Error ? e.message : String(e) })
+    return false
+  } finally {
+    if (isFirstMessage) startingSession.value = false
   }
-  isStreaming.value = true
-  props.transport.sendMessage(id, content, attachments.length > 0 ? attachments : undefined)
 }
 
 function onApprove(payload: ToolApprovalPayload) {
@@ -743,10 +855,13 @@ onMounted(async () => {
       props.transport.listSessions(),
       props.transport.getSettings(),
     ])
-    sessions.value = s
+    const existingIds = new Set(sessions.value.map(session => session.id))
+    sessions.value.push(...s.filter(session => !existingIds.has(session.id)))
     settings.value = cfg
-    if (s.length > 0 && !activeProfileId.value) activeProfileId.value = s[0].id
-    if (props.builtinAgentIds.length) void enforceBuiltinAgents(s)
+    if (!draftOpened && !activeProfileId.value) {
+      activeProfileId.value = s.find(session => session.id === props.initialSessionId)?.id ?? null
+    }
+    if (props.builtinAgentIds.length) void enforceBuiltinAgents(sessions.value)
   } catch (e) {
     console.error('[ChatView] init', e)
   }
@@ -758,6 +873,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   props.transport.offEvent(handleEvent)
   props.transport.disconnect()
   window.removeEventListener('pointermove', onRightPanelResize)
@@ -800,6 +916,21 @@ function saveRightPanelOpenState(open: boolean): void {
         >{{ activeSession?.name || L.untitledSession }}</button>
         <div class="chatui-compact-actions">
           <button
+            v-if="taskPlan"
+            type="button"
+            class="chatui-compact-action"
+            :class="{ 'chatui-compact-action--active': showTaskPlan }"
+            :title="L.taskPlan"
+            :aria-label="L.taskPlan"
+            :aria-expanded="showTaskPlan"
+            @click="taskPlanOpen = !taskPlanOpen"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m2.5 4 1 1 1.8-2M7.5 4h6m-11 4h2.8m2.2 0h6m-11 4h2.8m2.2 0h6" />
+            </svg>
+          </button>
+          <button
+            v-if="activeProfileId"
             class="chatui-compact-action"
             :class="{ 'chatui-compact-action--active': compactMenuOpen }"
             :title="L.sessionActions"
@@ -812,9 +943,12 @@ function saveRightPanelOpenState(open: boolean): void {
             </svg>
           </button>
           <button
+            v-if="activeProfileId"
             class="chatui-compact-action"
             :class="{ 'chatui-compact-action--active': settingsOpen }"
             :title="L.settings"
+            :aria-label="L.settings"
+            :aria-expanded="settingsOpen"
             @click="toggleSettings"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -822,7 +956,7 @@ function saveRightPanelOpenState(open: boolean): void {
               <path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>
             </svg>
           </button>
-          <button class="chatui-compact-action" :title="L.newSession" @click="createNewSession">
+          <button class="chatui-compact-action" :title="L.newSession" :disabled="startingSession" @click="openNewSession">
             <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
               <path d="M11 4H5.5A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16h9a1.5 1.5 0 0 0 1.5-1.5V9"/>
               <path d="M13.5 3.8 16.2 6.5"/>
@@ -899,7 +1033,7 @@ function saveRightPanelOpenState(open: boolean): void {
               @select="(id: string) => { selectSession(id); setSidebarOpen(false) }"
               @delete="onDeleteSession"
               @rename="onRenameSession"
-              @new-session="createNewSession"
+              @new-session="openNewSession"
             />
           </div>
         </div>
@@ -924,7 +1058,7 @@ function saveRightPanelOpenState(open: boolean): void {
                 <button
                   v-if="showWorkbench"
                   class="chatui-right-panel-toggle"
-                  :class="{ 'chatui-right-panel-toggle--active': rightPanelOpen }"
+                  :class="{ 'chatui-right-panel-toggle--active': showRightPanel }"
                   :title="L.rightPanelToggle"
                   @click="toggleRightPanel"
                 >
@@ -951,8 +1085,12 @@ function saveRightPanelOpenState(open: boolean): void {
         @select="selectSession"
         @delete="onDeleteSession"
         @rename="onRenameSession"
-        @new-session="createNewSession"
-      />
+        @new-session="openNewSession"
+      >
+        <template #heading>
+          <slot name="session-sidebar-heading" />
+        </template>
+      </SessionBar>
       <div
         class="chatui-session-resizer"
         :class="{ 'chatui-session-resizer--active': sessionBarResizing }"
@@ -980,9 +1118,23 @@ function saveRightPanelOpenState(open: boolean): void {
         <template #actions-prepend>
           <slot name="status-actions" :session="activeSession" />
           <button
+            v-if="taskPlan"
+            type="button"
+            class="chatui-right-panel-toggle"
+            :class="{ 'chatui-right-panel-toggle--active': showTaskPlan }"
+            :title="L.taskPlan"
+            :aria-label="L.taskPlan"
+            :aria-expanded="showTaskPlan"
+            @click="taskPlanOpen = !taskPlanOpen"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m2.5 4 1 1 1.8-2M7.5 4h6m-11 4h2.8m2.2 0h6m-11 4h2.8m2.2 0h6" />
+            </svg>
+          </button>
+          <button
             v-if="showWorkbench"
             class="chatui-right-panel-toggle"
-            :class="{ 'chatui-right-panel-toggle--active': rightPanelOpen }"
+            :class="{ 'chatui-right-panel-toggle--active': showRightPanel }"
             :title="L.rightPanelToggle"
             @click="toggleRightPanel"
           >
@@ -997,8 +1149,12 @@ function saveRightPanelOpenState(open: boolean): void {
       <!-- Chat area + optional right panel -->
       <div ref="contentEl" class="chatui-content" :class="{ 'chatui-right-panel-resizing': rightPanelResizing }">
         <ChatArea
+          :key="composerKey"
           ref="chatAreaRef"
           class="chatui-chatarea"
+          :is-draft="isDraft"
+          :submit-message="onSend"
+          :send-error="sendError"
           :messages="displayedMessages"
           :is-streaming="isStreaming"
           :steering-pending="pendingSteers > 0"
@@ -1009,18 +1165,16 @@ function saveRightPanelOpenState(open: boolean): void {
           :tasks-url-prefix="tasksUrlPrefix"
           :labels="labels"
           :show-attachments="showAttachments"
-          :has-saver="hasSaver"
           :fetch-thinks="fetchThinks"
-          :auto-approve="!!activeSession?.autoApproveAllTools"
+          :auto-approve="!!(isDraft ? draftConfig.autoApproveAllTools : activeSession?.autoApproveAllTools)"
           :commands="commands"
-          :agent="activeSession?.agent || ''"
+          :agent="isDraft ? draftAgent : (activeSession?.agent || '')"
           :agent-options="agentOptions"
-          :saver="activeSession?.saver || ''"
+          :saver="(isDraft ? draftConfig.saver : activeSession?.saver) || ''"
           :saver-options="saverOptions"
           :hide-saver-select="hideSaverSelect"
           :work-path="effectiveWorkPath"
           :work-path-readonly="workPathLocked || !showWorkbench"
-          @send="onSend"
           @approve="onApprove"
           @answer="onAnswer"
           @abort="onAbort"
@@ -1029,7 +1183,14 @@ function saveRightPanelOpenState(open: boolean): void {
           @update-config="onUpdateConfig"
           @open-path-picker="onOpenPathPicker"
         />
-        <div v-if="showWorkbench && rightPanelOpen" class="chatui-right-panel-pane" :style="rightPanelStyle">
+        <TaskPlanPanel
+          v-if="taskPlan && showTaskPlan"
+          class="chatui-task-plan-pane"
+          :steps="taskPlan.steps"
+          :labels="labels"
+          @close="taskPlanOpen = false"
+        />
+        <div v-else-if="showRightPanel" class="chatui-right-panel-pane" :style="rightPanelStyle">
           <div
             v-if="!compactMode"
             class="chatui-right-panel-resizer"
@@ -1142,6 +1303,19 @@ function saveRightPanelOpenState(open: boolean): void {
 }
 .chatui-chatarea {
   flex: 1; min-width: 0;
+}
+.chatui-task-plan-pane {
+  flex: 0 0 min(250px, 40%);
+  min-width: 0;
+  border-inline-start: 1px solid var(--chatui-border);
+}
+.chatui-root.chatui-compact .chatui-content { flex-direction: column; }
+.chatui-root.chatui-compact .chatui-task-plan-pane {
+  order: -1;
+  flex: 0 0 auto;
+  max-height: min(34vh, 16rem);
+  border-inline-start: 0;
+  border-block-end: 1px solid var(--chatui-border);
 }
 .chatui-right-panel-pane {
   min-width: 280px;
