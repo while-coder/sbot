@@ -2,8 +2,7 @@ import { api } from './api'
 
 /**
  * 桌面端「内置助手」：聊天窗口仅在这些固定 agent 之间切换。
- * 每次启动 upsert：不存在则创建；已存在则把 name / mcp / systemPrompt 重置为内置内容
- * （model 等其余字段保留用户设置）。
+ * 默认助手由服务端初始化。其余内置助手在桌面端配置好模型后创建。
  */
 
 export interface BuiltinAgentDef {
@@ -67,24 +66,18 @@ interface AgentListItem {
 }
 
 /**
- * 确保所有内置助手存在且 name / mcp / systemPrompt 为内置内容（model 等其余字段保留用户设置）。
- * 无可用模型时跳过（Onboarding 阶段），等模型配置好后由 modelsEmpty watch / 重启重试。
+ * 将仍指向占位模型的默认助手切换到已配置的模型，并初始化其他桌面内置助手。
  */
-export async function ensureBuiltinAgents(): Promise<void> {
+export async function ensureBuiltinAgents(models: Record<string, { model?: string }>): Promise<void> {
+  const model = Object.keys(models).find(id => !!models[id].model?.trim())
+  if (!model) return
   try {
-    const [settings, agents] = await Promise.all([
-      api.get<{ models?: Record<string, unknown> }>('/api/settings'),
-      api.get<AgentListItem[]>('/api/agents'),
-    ])
-    const models = settings?.models ?? {}
-    const modelIds = Object.keys(models)
+    const agents = await api.get<AgentListItem[]>('/api/agents')
 
     for (const def of BUILTIN_AGENTS) {
       const existing = agents?.find(a => a.id === def.id)
 
       if (!existing) {
-        const model = modelIds[0]
-        if (!model) return
         await api.post('/api/agents', {
           id: def.id,
           name: def.name,
@@ -93,6 +86,14 @@ export async function ensureBuiltinAgents(): Promise<void> {
           mcp: BUILTIN_AGENT_MCPS,
           systemPrompt: def.prompt,
         })
+        continue
+      }
+
+      if (def.id === DEFAULT_AGENT_ID) {
+        const currentModel = existing.model ? models[existing.model] : undefined
+        if (currentModel && !currentModel.model?.trim()) {
+          await api.put(`/api/agents/${def.id}`, { ...existing, model })
+        }
         continue
       }
 

@@ -126,6 +126,7 @@ export class SettingsRoutes {
                 channelManager.reloadChannel(id);
             },
             afterSave: (id) => channelManager.reloadChannel(id),
+            createDefaults: () => config.getChannelDefaults(),
             createReturn: (id, body) => ({ id, ...body }),
             getSettings,
         });

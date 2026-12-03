@@ -416,8 +416,8 @@ function intentFilterModeClass(mode?: IntentFilterMode | null): string {
 
 const showModal = ref(false)
 const editingId = ref<string | null>(null)
-const form = ref<ChannelConfig>({
-  name: '', type: '', config: {}, agent: '', saver: '',
+const emptyChannelForm = (type = ''): ChannelConfig => ({
+  name: '', type, config: {}, agent: '', saver: '',
   workPath: '', streamVerbose: false, autoApproveAllTools: false,
   disableWorkspaceContext: false, disableWorkspaceSkills: false, disableWorkspaceMcp: false,
   approvalTimeout: 0, approvalTimeoutValue: ApprovalTimeoutValue.Deny,
@@ -426,6 +426,7 @@ const form = ref<ChannelConfig>({
   intentModel: '', intentPrompt: '', intentThreshold: 0.7,
   mergeWindow: 0,
 })
+const form = ref(emptyChannelForm())
 
 const channelDataConfig = computed<DataConfigValue>({
   get: () => ({
@@ -625,11 +626,19 @@ async function waitForQRConfirm(key: string, channelId: string | null, type: str
   }
 }
 
-function openAdd() {
+async function openAdd() {
+  if (!store.settings.channelDefaults) {
+    try {
+      await settingsManager.refresh()
+    } catch (e: any) {
+      toast.show('error', e.message)
+      return
+    }
+  }
   editingId.value = null
   clearActionState()
   const defaultType = plugins.value.find(p => !p.builtin)?.type || ''
-  form.value = { name: '', type: defaultType, config: {}, agent: '', saver: '', workPath: '', streamVerbose: false, autoApproveAllTools: false, disableWorkspaceContext: false, disableWorkspaceSkills: false, disableWorkspaceMcp: false, approvalTimeout: 0, approvalTimeoutValue: ApprovalTimeoutValue.Deny, askTimeout: 0, askTimeoutMessage: '', intentFilterMode: IntentFilterMode.Auto, intentModel: '', intentPrompt: '', intentThreshold: 0.7, mergeWindow: 0 }
+  form.value = { ...emptyChannelForm(defaultType), ...store.settings.channelDefaults }
   formTools.value = []
   formTriggerTools.value = []
   formToolsMode.value = 'default'
@@ -653,8 +662,6 @@ async function save() {
   if (!form.value.name.trim()) { toast.show('error', t('common.name_required')); return }
   if (!form.value.agent) { toast.show('error', t('channels.select_agent')); return }
   if (!form.value.saver) { toast.show('error', t('channels.select_saver')); return }
-  const channelMemory = ((form.value as any).memory as string | null) || undefined
-  const channelAgenda = ((form.value as any).agenda as string | null) || undefined
   if (formToolsMode.value === 'whitelist' && formTools.value.length === 0) { toast.show('error', t('channels.tools_whitelist_empty')); return }
   if (formTriggerToolsMode.value === 'whitelist' && formTriggerTools.value.length === 0) { toast.show('error', t('channels.tools_whitelist_empty')); return }
   try {
@@ -689,8 +696,8 @@ async function save() {
       intentPrompt: form.value.intentFilterMode === IntentFilterMode.Auto ? (form.value.intentPrompt?.trim() || undefined) : undefined,
       intentThreshold: form.value.intentFilterMode === IntentFilterMode.Auto && form.value.intentModel ? form.value.intentThreshold : undefined,
       mergeWindow: form.value.mergeWindow || undefined,
-      memory: channelMemory,
-      agenda: channelAgenda,
+      memory: form.value.memory || '',
+      agenda: form.value.agenda || '',
       tools: modeToTools(formToolsMode.value, formTools.value),
       triggerTools: modeToTools(formTriggerToolsMode.value, formTriggerTools.value),
     }
@@ -703,7 +710,8 @@ async function save() {
       const id = res.data?.id
       if (id) {
         if (!store.settings.channels) store.settings.channels = {}
-        store.settings.channels[id] = payload
+        const { id: _id, ...channel } = res.data
+        store.settings.channels[id] = channel
       }
     }
     toast.show('success', t('common.saved'))

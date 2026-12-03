@@ -10,7 +10,6 @@ import SettingsApp from './settings/SettingsApp.vue'
 import { backend } from '../lib/backend'
 import { api } from '../lib/api'
 import { BUILTIN_AGENT_IDS, ensureBuiltinAgents } from '../lib/defaultAgent'
-import { ensureBuiltinSaver } from '../lib/defaultSaver'
 
 const ready = computed(() => backend.phase === 'ready' && !!backend.baseUrl)
 
@@ -33,33 +32,26 @@ watch(ready, (isReady) => {
   transport.value = isReady ? buildTransport() : null
 }, { immediate: true })
 
-// ── Onboarding：models 为空时显示引导卡 ──
+// ── Onboarding：没有可用模型时显示引导卡 ──
 
-const modelsEmpty = ref(false)
+const modelsConfigured = ref<boolean | null>(null)
 
-async function refreshModelsEmpty(): Promise<void> {
+async function refreshModelsConfigured(): Promise<void> {
   try {
-    const settings = await api.get<{ models?: Record<string, unknown> }>('/api/settings')
-    modelsEmpty.value = Object.keys(settings?.models ?? {}).length === 0
+    const settings = await api.get<{ models?: Record<string, { model?: string }> }>('/api/settings')
+    const models = settings?.models ?? {}
+    const configured = Object.values(models).some(entry => !!entry.model?.trim())
+    if (configured && modelsConfigured.value !== true) await ensureBuiltinAgents(models)
+    modelsConfigured.value = configured
   } catch {
-    modelsEmpty.value = false
+    modelsConfigured.value = true
   }
 }
 
 watch(ready, (isReady) => {
-  if (isReady) {
-    void refreshModelsEmpty()
-    void ensureBuiltinAgents()
-    void ensureBuiltinSaver()
-  }
+  if (isReady) void refreshModelsConfigured()
+  else modelsConfigured.value = null
 }, { immediate: true })
-
-// 首次启动 models 为空时跳过创建内置助手，配好模型后补建
-watch(modelsEmpty, (isEmpty) => {
-  if (!isEmpty && backend.baseUrl) {
-    void ensureBuiltinAgents()
-  }
-})
 
 function openModelsSettings(): void {
   openSettings('models')
@@ -103,7 +95,7 @@ function remountWhenIdle(): void {
 }
 
 const unlistenPromise = listen('sbot://settings-changed', () => {
-  void refreshModelsEmpty()
+  void refreshModelsConfigured()
   stopIdleWatch()
   remountWhenIdle()
   idleTimer = setInterval(remountWhenIdle, 2_000)
@@ -120,9 +112,9 @@ onUnmounted(() => {
   <SplashGate v-if="!ready" />
 
   <div v-else class="main-app">
-    <OnboardingCard v-if="modelsEmpty" @configure="openModelsSettings" />
+    <OnboardingCard v-if="modelsConfigured === false" @configure="openModelsSettings" />
     <ChatView
-      v-else-if="transport"
+      v-else-if="transport && modelsConfigured"
       :key="settingsVersion"
       :transport="transport"
       :show-attachments="true"

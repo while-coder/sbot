@@ -3,6 +3,7 @@ import path from "path";
 import fs from "fs";
 import type { ModelConfig, MCPServers, IModelService, AgentSubNode } from "scorpio.ai";
 import { ModelProvider, ModelServiceFactory } from "scorpio.ai";
+import type { ChannelDefaults } from "@sbot/shared";
 import { registerBuiltInLlmProviders } from "./LlmProviders";
 import { registerBuiltInSaverProviders } from "./SaverProviders";
 export type { AgentSubNode } from "scorpio.ai";
@@ -10,6 +11,12 @@ import { DEFAULT_PORT, SaverType, AgentMode, IntentFilterMode, SaverConfig, Chan
 export { DEFAULT_PORT, SaverType, AgentMode, IntentFilterMode, SaverConfig, ChannelConfig, MemoryProfileConfig, AgendaProfileConfig } from "@sbot/shared";
 
 export const isDev = process.env.NODE_ENV === 'development';
+
+const DEFAULT_MODEL_ID = 'sbot-default-model';
+const DEFAULT_AGENT_ID = 'sbot-default';
+const DEFAULT_SAVER_ID = 'sbot-default-saver';
+const DEFAULT_MEMORY_ID = 'sbot-default-memory';
+const DEFAULT_AGENDA_ID = 'sbot-default-agenda';
 
 /**
  * session-only 端口覆盖（桌面启动器注入），优先级最高，绝不写入 settings.json
@@ -262,7 +269,17 @@ class Config {
       if (throwError) throw new Error(`Model config "${id}" not found`);
       return undefined;
     }
+    if (this.isModelPlaceholder(id)) {
+      if (throwError) throw new Error('Configure the default language model in Settings before using it.');
+      return undefined;
+    }
     return ModelServiceFactory.getModelService(modelConfig);
+  }
+
+  isModelPlaceholder(id: string): boolean {
+    if (id.trim() !== DEFAULT_MODEL_ID) return false;
+    const model = this.getModel(id);
+    return !!model && !model.model?.trim();
   }
 
   /**
@@ -293,21 +310,82 @@ class Config {
     } catch (error) {
       this._settings = {};
     }
-    this.ensureWebChannel();
   }
 
-  private ensureWebChannel(): void {
-    if (!this._settings.channels) this._settings.channels = {};
-    if (!this._settings.channels[WEB_CHANNEL_ID]) {
-      this._settings.channels[WEB_CHANNEL_ID] = {
+  getChannelDefaults(): ChannelDefaults {
+    return {
+      agent: this.agentExists(DEFAULT_AGENT_ID) ? DEFAULT_AGENT_ID : '',
+      saver: this.getSaver(DEFAULT_SAVER_ID) ? DEFAULT_SAVER_ID : '',
+      memory: this.getMemoryProfile(DEFAULT_MEMORY_ID) ? DEFAULT_MEMORY_ID : undefined,
+      agenda: this.getAgendaProfile(DEFAULT_AGENDA_ID) ? DEFAULT_AGENDA_ID : undefined,
+    };
+  }
+
+  initializeDefaults(): void {
+    const settings = this._settings;
+    const models = settings.models ??= {};
+    const savers = settings.savers ??= {};
+    const memories = settings.memoryProfiles ??= {};
+    const agendas = settings.agendaProfiles ??= {};
+    let changed = false;
+    if (!models[DEFAULT_MODEL_ID]) {
+      models[DEFAULT_MODEL_ID] = {
+        name: '默认语言模型',
+        provider: ModelProvider.OpenAI,
+        baseURL: 'https://api.openai.com/v1',
+        apiKey: '',
+        model: '',
+      };
+      changed = true;
+    }
+    if (!savers[DEFAULT_SAVER_ID]) {
+      savers[DEFAULT_SAVER_ID] = { name: '默认对话存储', type: SaverType.File };
+      changed = true;
+    }
+    if (!memories[DEFAULT_MEMORY_ID]) {
+      memories[DEFAULT_MEMORY_ID] = { name: '默认长期记忆', enabled: true, writerModel: DEFAULT_MODEL_ID };
+      changed = true;
+    }
+    if (!agendas[DEFAULT_AGENDA_ID]) {
+      agendas[DEFAULT_AGENDA_ID] = { name: '默认事项', enabled: true };
+      changed = true;
+    }
+    if (!this.agentExists(DEFAULT_AGENT_ID)) {
+      this.saveAgent(DEFAULT_AGENT_ID, {
+        name: '默认智能体',
+        type: AgentMode.Single,
+        model: DEFAULT_MODEL_ID,
+        mcp: ['builtin_command', 'builtin_exa'],
+      } satisfies SingleAgentEntry);
+    }
+
+    const web = this.getChannel(WEB_CHANNEL_ID);
+    const defaults = this.getChannelDefaults();
+    if (web && (!web.agent || !web.saver)) {
+      // 旧版内置 Web 频道会保留空的智能体，桌面端可能已为它选择了存储。
+      if (!web.agent) {
+        web.agent = defaults.agent;
+        if (web.memory === undefined) web.memory = defaults.memory;
+        if (web.agenda === undefined) web.agenda = defaults.agenda;
+      }
+      web.saver ||= defaults.saver;
+      changed = true;
+    }
+    if (this.ensureWebChannel() || changed) this.saveSettings();
+  }
+
+  private ensureWebChannel(): boolean {
+    const channels = this._settings.channels ??= {};
+    if (!channels[WEB_CHANNEL_ID]) {
+      channels[WEB_CHANNEL_ID] = {
         name: 'Web',
         type: WEB_CHANNEL_TYPE,
         config: {},
-        agent: '',
-        saver: '',
+        ...this.getChannelDefaults(),
       };
-      this.saveSettings();
+      return true;
     }
+    return false;
   }
 
   /**
@@ -398,6 +476,7 @@ class Config {
    */
   reloadSettings(): void {
     this.loadSettings();
+    if (this.ensureWebChannel()) this.saveSettings();
   }
 
   /**

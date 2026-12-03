@@ -108,6 +108,7 @@ async function main() {
 
         setMaxImageSize(config.settings.maxImageSize);
         await database.init()
+        config.initializeDefaults();
         initGlobalAgentToolService()
         initGlobalSkillService()
         // 先开 HTTP 端口（桌面启动器/webui 以端口就绪为启动完成信号），

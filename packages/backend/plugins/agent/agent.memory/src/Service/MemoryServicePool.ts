@@ -27,10 +27,10 @@ export interface MemoryServiceConfig {
     memoryDir: string;
     /** SQLite 文件绝对路径（含 memories 索引 + memory_pending_messages job 队列） */
     dbPath: string;
-    /** MemoryWriter 用的 model 实例 */
-    writerModel: IModelService;
+    /** 未配置时仍可管理现有记忆，模型任务留在队列中。 */
+    writerModel?: IModelService;
     /** 目录候选筛选模型；未单独配置时与 writerModel 为同一实例。 */
-    selectorModel: IModelService;
+    selectorModel?: IModelService;
     /** 已加载的 MemoryWriter system prompt 字符串 */
     writerPrompt: string;
     /** 已加载的 MemorySelector system prompt 字符串 */
@@ -198,8 +198,8 @@ export class MemoryServicePool {
         sub.registerInstance(T_MemoryReadTemplate, cfg.readTemplate);
         sub.registerInstance(T_MemoryWriterPrompt, cfg.writerPrompt);
         sub.registerInstance(T_MemorySelectorPrompt, cfg.selectorPrompt);
-        sub.registerInstance(T_MemorySelectorModel, cfg.selectorModel);
-        sub.registerInstance(IModelService, cfg.writerModel);
+        if (cfg.selectorModel) sub.registerInstance(T_MemorySelectorModel, cfg.selectorModel);
+        if (cfg.writerModel) sub.registerInstance(IModelService, cfg.writerModel);
         sub.registerWithArgs(IMemoryStore, MemoryStore, {
             [T_MemoryDir]:    cfg.memoryDir,
             [T_MemoryDbPath]: cfg.dbPath,

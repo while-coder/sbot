@@ -209,8 +209,6 @@ const MEMORY_SCOPE_WRITER_INSTRUCTION = [
  */
 export class MemoryService {
     private logger?: ILogger;
-    private readonly writerModel: IModelService;
-    private readonly selectorModel: IModelService;
     private readonly writerPrompt: string;
     private readonly selectorPrompt: string;
     private readonly history: MemoryHistory;
@@ -227,16 +225,24 @@ export class MemoryService {
         @inject(T_MemoryReadTemplate) private readonly readTemplate: string,
         @inject(T_MemoryWriterPrompt) writerPrompt: string,
         @inject(T_MemorySelectorPrompt) selectorPrompt: string,
-        @inject(IModelService) writerModel: IModelService,
-        @inject(T_MemorySelectorModel) selectorModel: IModelService,
+        @inject(IModelService, { optional: true }) private readonly configuredWriterModel: IModelService | undefined,
+        @inject(T_MemorySelectorModel, { optional: true }) private readonly configuredSelectorModel: IModelService | undefined,
         @inject(ILoggerService, { optional: true }) loggerService?: ILoggerService,
     ) {
         this.logger = loggerService?.getLogger("MemoryService");
-        this.writerModel = writerModel;
-        this.selectorModel = selectorModel;
         this.writerPrompt = writerPrompt;
         this.selectorPrompt = selectorPrompt;
         this.history = new MemoryHistory(this.store.rootDir);
+    }
+
+    private get writerModel(): IModelService {
+        if (!this.configuredWriterModel) throw new Error('Configure the memory writer model first.');
+        return this.configuredWriterModel;
+    }
+
+    private get selectorModel(): IModelService {
+        if (!this.configuredSelectorModel) throw new Error('Configure the memory selector model first.');
+        return this.configuredSelectorModel;
     }
 
     // ── 生命周期：refCount 配对，归零一次性 teardown ──
@@ -597,6 +603,7 @@ export class MemoryService {
         const releaseActivity = runtimeActivity.retain();
         try {
             await this.runInitialReconcile();
+            if (!this.configuredWriterModel || !this.configuredSelectorModel) return;
             while (true) {
                 let next: PendingMemoryJobRow | null;
                 try {

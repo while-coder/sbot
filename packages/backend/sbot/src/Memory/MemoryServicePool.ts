@@ -25,18 +25,13 @@ const resolveConfig: MemoryServiceConfigResolver = (memoryId) => {
         throw new Error(`MemoryProfile "${memoryId}" missing writerModel`);
     }
 
-    const writerModel = config.getModelService(profile.writerModel, true);
-    if (!writerModel) {
-        throw new Error(`MemoryProfile "${memoryId}" writerModel "${profile.writerModel}" cannot be resolved`);
-    }
-
-    const selectorModelId = profile.selectorModel?.trim();
-    const selectorModel = !selectorModelId || selectorModelId === profile.writerModel
+    const writerModelId = profile.writerModel.trim();
+    const selectorModelId = profile.selectorModel?.trim() || writerModelId;
+    // 占位模型未填写时仍允许管理已存储的记忆，写入队列等模型就绪再处理。
+    const writerModel = config.getModelService(writerModelId, !config.isModelPlaceholder(writerModelId));
+    const selectorModel = selectorModelId === writerModelId
         ? writerModel
-        : config.getModelService(selectorModelId, true);
-    if (!selectorModel) {
-        throw new Error(`MemoryProfile "${memoryId}" selectorModel "${selectorModelId}" cannot be resolved`);
-    }
+        : config.getModelService(selectorModelId, !config.isModelPlaceholder(selectorModelId));
 
     const memoryDir = config.getMemoryPath(memoryId);
     return {

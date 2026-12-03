@@ -7,8 +7,7 @@ defineEmits<{ configure: [] }>()
     <div class="logo">SBot</div>
     <p class="title">欢迎使用 SBot</p>
     <p class="desc">
-      还没有配置任何模型。<br />
-      添加一个模型后即可开始对话。
+      在设置中填写默认语言模型的连接信息，即可开始对话。
     </p>
     <button class="primary" type="button" @click="$emit('configure')">
       配置模型

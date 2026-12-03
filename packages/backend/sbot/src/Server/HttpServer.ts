@@ -63,7 +63,7 @@ class HttpServer {
     private settingsWithAgents() {
         const agents: Record<string, any> = {};
         for (const a of config.listAgents()) agents[a.id] = a;
-        return { ...config.settings, agents };
+        return { ...config.settings, agents, channelDefaults: config.getChannelDefaults() };
     }
 
     async start() {

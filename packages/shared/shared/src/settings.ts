@@ -258,6 +258,8 @@ export interface Settings {
   plugins?: string[]
   /** 由 ~/.sbot/agents/ 目录管理，API 响应中由服务端动态注入；不写入 settings.json */
   agents?: Record<string, AgentConfig>
+  /** 由服务端提供，用于新建频道。 */
+  channelDefaults?: ChannelDefaults
   models?: Record<string, ModelConfig>
   savers?: Record<string, SaverConfig>
   /** Memory（skill 风格）配置 */
@@ -266,3 +268,5 @@ export interface Settings {
   channels?: Record<string, ChannelConfig>
 
 }
+
+export type ChannelDefaults = Pick<ChannelConfig, 'agent' | 'saver' | 'memory' | 'agenda'>
