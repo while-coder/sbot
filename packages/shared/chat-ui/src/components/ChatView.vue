@@ -70,6 +70,7 @@ let disposed = false
 const messages          = ref<StoredMessage[]>([])
 const isStreaming       = ref(false)
 const streamingContent  = ref<DisplayContent>('')
+const taskStreams = ref<Record<string, DisplayContent>>({})
 const pendingSteers     = ref(0)
 const showArchived      = ref(false)
 
@@ -231,9 +232,16 @@ function handleEvent(evt: ChatEvent) {
       messages.value.push({ message: { role: MessageRole.Human, content: evt.data.content }, createdAt: Date.now() / 1000, kind: MessageKind.Normal })
       nextTick(() => chatAreaRef.value?.scrollToBottom(true))
       break
-    case ChatEventType.Stream:
-      streamingContent.value = evt.data.content
+    case ChatEventType.Stream: {
+      const { thinkId, content } = evt.data
+      if (thinkId) {
+        if (content.length) taskStreams.value[thinkId] = content
+        else delete taskStreams.value[thinkId]
+      } else {
+        streamingContent.value = content
+      }
       break
+    }
     case ChatEventType.Message: {
       const { message, createdAt, thinkId, taskId, kind } = evt.data
       const msg: StoredMessage = { message, createdAt: createdAt ?? Date.now() / 1000, kind: kind ?? MessageKind.Normal }
@@ -264,6 +272,8 @@ function handleEvent(evt: ChatEvent) {
       pendingSteers.value = 0
       pendingToolCall.value = null
       isStreaming.value = false
+      streamingContent.value = ''
+      taskStreams.value = {}
       loadUsage()
       break
     case ChatEventType.Error:
@@ -315,6 +325,7 @@ function mergeUsage(prev: UsageInfo | null, d: UsageData): UsageInfo {
 function resetStreamState() {
   isStreaming.value = false
   streamingContent.value = ''
+  taskStreams.value = {}
   pendingToolCall.value = null
   pendingAsk.value = null
   pendingSteers.value = 0
@@ -587,6 +598,7 @@ async function restoreSessionStatus(gen = ++loadGeneration) {
         args: status.pendingApproval.tool.args,
         remainSec: status.pendingApproval.remainSec,
         timeoutValue: status.pendingApproval.timeoutValue,
+        approvalOnce: status.pendingApproval.tool.approvalOnce,
       }
     }
   } catch (e) {
@@ -1159,6 +1171,7 @@ function saveRightPanelOpenState(open: boolean): void {
           :is-streaming="isStreaming"
           :steering-pending="pendingSteers > 0"
           :streaming-content="streamingContent"
+          :task-streams="taskStreams"
           :pending-tool-call="pendingToolCall"
           :pending-ask="pendingAsk"
           :thinks-url-prefix="thinksUrlPrefix"

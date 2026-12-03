@@ -23,6 +23,7 @@ const props = withDefaults(defineProps<{
   isStreaming: boolean
   steeringPending?: boolean
   streamingContent: DisplayContent
+  taskStreams?: Record<string, DisplayContent>
   pendingToolCall: ToolCallEvent | null
   pendingAsk: AskEvent | null
   thinksUrlPrefix?: string | null
@@ -200,8 +201,11 @@ defineExpose({ scrollToBottom, focusInput })
         :tasks-url-prefix="tasksUrlPrefix"
         :is-streaming="isStreaming"
         :streaming-content="streamingContent"
+        :task-streams="taskStreams"
+        :pending-approval="pendingToolCall?.approvalOnce ? pendingToolCall : undefined"
         :labels="labels"
         :fetch-fn="fetchThinks"
+        @approve="emit('approve', $event)"
       />
     </div>
 

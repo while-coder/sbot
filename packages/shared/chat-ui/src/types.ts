@@ -363,6 +363,7 @@ export interface ToolCallEvent {
   remainSec?: number
   /** 超时后默认动作；与 remainSec 配套 */
   timeoutValue?: ApprovalTimeoutValue
+  approvalOnce?: boolean
 }
 
 export enum ToolApproval {
@@ -487,7 +488,7 @@ export interface AppSettings {
 export interface SessionStatus {
   pendingApproval?: {
     id: string
-    tool: { id?: string; name: string; args: Record<string, any> }
+    tool: { id?: string; name: string; args: Record<string, any>; approvalOnce?: boolean }
     startedAt: string
     remainSec?: number
     timeoutValue?: ApprovalTimeoutValue
@@ -513,7 +514,7 @@ export enum ChatEventType {
 export type ChatEvent =
   | { type: ChatEventType.ConnectionStatus; online: boolean }
   | { type: ChatEventType.Human; profileId: string; data: { content: DisplayContent; steered?: boolean } }
-  | { type: ChatEventType.Stream; profileId: string; data: { content: DisplayContent } }
+  | { type: ChatEventType.Stream; profileId: string; data: { content: DisplayContent; thinkId?: string } }
   | { type: ChatEventType.Message; profileId: string; data: { message: ChatMessage; thinkId?: string; taskId?: string; createdAt: number; kind?: string } }
   | { type: ChatEventType.ToolCall; profileId: string; data: ToolCallEvent }
   | { type: ChatEventType.ApprovalDone; profileId: string; data: { id: string } }

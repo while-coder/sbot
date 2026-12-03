@@ -26,6 +26,7 @@ import { config, AgentMode, assertAgentModeAvailable, SingleAgentEntry, ReactAge
 import { loadPrompt } from "../Core/PromptLoader";
 import { createBuiltinCommandTools, globalAgentToolService, BuiltinProvider } from "./GlobalAgentToolService";
 import { globalSkillService, getSkillsDirsMap } from "./GlobalSkillService";
+import { CodexCliService } from "./CodexCliService";
 
 
 export interface AgentCreateOptions {
@@ -61,6 +62,9 @@ export class AgentFactory {
         assertAgentModeAvailable(agentId, agentEntry.type);
 
         if (!container.isRegistered(IAgentSaverService)) container.registerSingleton(IAgentSaverService, AgentMemorySaver);
+        if (agentEntry.type === AgentMode.CodexCli) {
+            return new CodexCliService(agentId, options.workPath ?? process.cwd(), container.resolve(IAgentSaverService));
+        }
         const workspaceSkillPath = options.disableWorkspaceSkills ? undefined : options.workPath;
         const workspaceMcpPath = options.disableWorkspaceMcp ? undefined : options.workPath;
         const toolService = this.registerToolService(container, agentId, options.dbSessionId, agentEntry.mcp, agentEntry.mcpParams, agentTools, agentEntry.mcpExclude, workspaceMcpPath, options.workPath);

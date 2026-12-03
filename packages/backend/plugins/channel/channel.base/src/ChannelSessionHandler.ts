@@ -75,7 +75,7 @@ export abstract class ChannelSessionHandler<TProvider extends AbstractChatProvid
     // 入队即返回；推 UI 延迟到成为队首 active 时（onActivate），计时也从那一刻起算。
     // 主/子 agent 并发触发的审批因此被串行展示，用户逐个点击。
     const { id, promise } = this.session.enterApproval(
-      toolCall, this.approvalTimeoutMs, this.approvalTimeoutValue,
+      toolCall, this.approvalTimeoutMs, toolCall.approvalOnce ? ToolApproval.Deny : this.approvalTimeoutValue,
       (activeId, remainSec) => { void this.enterApproval(activeId, remainSec, toolCall); },
     );
     const cancel = () => this.session.exitApproval(id, ToolApproval.Deny);

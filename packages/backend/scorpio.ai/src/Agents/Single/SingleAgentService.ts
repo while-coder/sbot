@@ -72,6 +72,8 @@ type SingleAgentState = {
  * 提供更灵活的工作流控制和状态管理
  */
 export class SingleAgentService extends AgentServiceBase {
+    override get supportsSteering(): boolean { return true; }
+
     protected modelService: IModelService;
     protected toolService?: IAgentToolService;
     protected staticSystemPrompts: string[];

@@ -42,6 +42,7 @@ interface ActiveTask {
   controller: AbortController;
   running: boolean;
   completion: Promise<void>;
+  steeringReady?: Promise<void>;
   steering?: { input: TurnSteering; thinkId: string };
   result?: MCPToolResult;
 }
@@ -138,10 +139,11 @@ export class ReActAgentService extends SingleAgentService {
       turnTools: _turnTools, supportsTaskPlan: _supportsTaskPlan,
       pauseAfterMessage: _pause, resumeFromHistory: _resume, ...subCallback
     } = callback;
+    const streamTask = callback.onTaskStreamMessage;
 
     const runTask = async ({
       agentId, task, systemPrompt, contextMode, thinkId: resolvedThinkId, taskId: resolvedTaskId,
-    }: RunDispatchTaskArgs & { taskId: string; thinkId: string }, input: MessageContent, resume: boolean, taskSignal: AbortSignal, active: ActiveTask): Promise<MCPToolResult> => {
+    }: RunDispatchTaskArgs & { taskId: string; thinkId: string }, input: MessageContent, resume: boolean, taskSignal: AbortSignal, active: ActiveTask, markSteeringReady: () => void): Promise<MCPToolResult> => {
       let agentService: AgentServiceBase | null = null;
       const subNode = this.agentSubNodes.find(a => a.id === agentId);
       await this.changeRegistry(reg => {
@@ -185,9 +187,15 @@ export class ReActAgentService extends SingleAgentService {
         }
 
         taskSignal.throwIfAborted();
-        const steering = agentService instanceof SingleAgentService ? new TurnSteering() : undefined;
+        const steering = agentService.supportsSteering ? new TurnSteering() : undefined;
         if (steering) active.steering = { input: steering, thinkId: resolvedThinkId };
-        const messages = await agentService.stream(input, { ...subCallback, steering }, taskSignal);
+        markSteeringReady();
+        const messages = await agentService.stream(input, {
+          ...subCallback, steering,
+          onStreamMessage: streamTask && !(agentService instanceof SingleAgentService)
+            ? message => streamTask(resolvedThinkId, message)
+            : undefined,
+        }, taskSignal);
         taskSignal.throwIfAborted();
         let lastAI: ChatMessage | undefined;
         for (let i = messages.length - 1; i >= 0; i--) {
@@ -267,8 +275,9 @@ export class ReActAgentService extends SingleAgentService {
       if (active.controller.signal.aborted) return createErrorResult('This sub-agent has been closed.');
       if (active.running) {
         if (!followUp) return createErrorResult('This task is running. Use send_input for a follow-up.');
+        await active.steeringReady;
         const steering = active.steering;
-        if (!steering?.input.offer({ prepare: () => input })) {
+        if (this.disposing || signal?.aborted || active.controller.signal.aborted || !steering?.input.offer({ prepare: () => input })) {
           return createErrorResult('The sub-agent cannot accept steering during its current run.');
         }
         return { content: [createTextContent(`task_id: ${taskId}\nstatus: steering\nagent: ${args.agentId}`)], _meta: { thinkId: steering.thinkId, taskId } };
@@ -280,17 +289,20 @@ export class ReActAgentService extends SingleAgentService {
       this.tasks.set(taskId, active);
       const taskSignal = signal ? AbortSignal.any([signal, active.controller.signal]) : active.controller.signal;
       const announcement = Promise.resolve().then(() => args.onCreateThink?.(taskId));
+      let markSteeringReady!: () => void;
+      active.steeringReady = new Promise(resolve => { markSteeringReady = resolve; });
       active.running = true;
       active.completion = (async () => {
         try {
           await announcement;
           if (!taskSignal.aborted) {
-            active.result = await runTask({ ...args, taskId, thinkId }, input, resume, taskSignal, active);
+            active.result = await runTask({ ...args, taskId, thinkId }, input, resume, taskSignal, active, markSteeringReady);
           }
         } catch (error) {
           active.result = createErrorResult(`task_id: ${taskId}\nstatus: error\n${formatError(error)}`);
         } finally {
           active.running = false;
+          markSteeringReady();
         }
       })();
       await announcement;
@@ -301,7 +313,7 @@ export class ReActAgentService extends SingleAgentService {
       createSpawnAgentTool(agentIds, args => dispatch(args, false)),
       createAgentTool({
         name: 'send_input',
-        description: 'Steer a running native sub-agent at the next safe model or tool boundary, or give an idle sub-agent a new instruction.',
+        description: 'Steer a running sub-agent that supports follow-ups, or give an idle sub-agent a new instruction.',
         schema: z.object({
           taskId: z.string().uuid(), message: z.string().trim().min(1),
           imagePaths: subAgentImagePathsSchema,

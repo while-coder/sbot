@@ -1,18 +1,22 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, onUnmounted } from 'vue'
-import type { StoredMessage, ChatLabels } from '../types'
+import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
+import type { StoredMessage, ChatLabels, DisplayContent, ToolCallEvent, ToolApprovalPayload } from '../types'
 import { resolveLabels } from '../labels'
 import MessageList from './MessageList.vue'
+import ToolApprovalBar from './ToolApprovalBar.vue'
 
 const props = withDefaults(defineProps<{
   thinksUrlPrefix: string
   tasksUrlPrefix?: string | null
+  taskStreams?: Record<string, DisplayContent>
+  pendingApproval?: ToolCallEvent
   labels?: ChatLabels
   fetchFn?: (url: string) => Promise<any>
 }>(), {
   tasksUrlPrefix: null,
   fetchFn: undefined,
 })
+const emit = defineEmits<{ approve: [payload: ToolApprovalPayload] }>()
 
 const L = computed(() => resolveLabels(props.labels))
 
@@ -170,6 +174,16 @@ function close() {
 onUnmounted(() => thinkStack.value.forEach(stopPolling))
 
 const currentLayer = computed(() => thinkStack.value[thinkStack.value.length - 1])
+const currentStream = computed(() => {
+  const layer = currentLayer.value
+  return layer?.view === 'think' ? props.taskStreams?.[layer.id] : undefined
+})
+watch(currentStream, (content, previous) => {
+  const layer = currentLayer.value
+  if (!layer || layer.view !== 'think') return
+  if (!content && previous) void loadThink(layer, true)
+  else if (content && isAtBottom()) void scrollToBottom()
+})
 const currentMessages = computed(() => {
   const l = currentLayer.value
   if (!l) return []
@@ -245,6 +259,12 @@ defineExpose({ open, setLive })
             </span>
           </div>
 
+          <ToolApprovalBar
+            v-if="pendingApproval"
+            :tool-call="pendingApproval"
+            :labels="labels"
+            @approve="emit('approve', $event)"
+          />
           <div class="think-drawer-body" ref="bodyEl">
             <template v-if="currentLayer">
               <div v-if="currentLoading" class="think-drawer-loading">
@@ -253,6 +273,8 @@ defineExpose({ open, setLive })
               <MessageList
                 v-else
                 :messages="currentMessages"
+                :is-streaming="!!currentStream"
+                :streaming-content="currentStream"
                 :thinks-url-prefix="thinksUrlPrefix"
                 :tasks-url-prefix="tasksUrlPrefix"
                 :labels="labels"

@@ -44,12 +44,13 @@ export class WebSocketSessionHandler extends ChannelSessionHandler {
 
     protected async enterApproval(approvalId: string, remainSec: number, toolCall: ChatToolCall): Promise<void> {
         const timeoutValue = remainSec > 0
-            ? (this.approvalTimeoutValue === ToolApproval.Allow ? ApprovalTimeoutValue.Allow : ApprovalTimeoutValue.Deny)
+            ? (!toolCall.approvalOnce && this.approvalTimeoutValue === ToolApproval.Allow ? ApprovalTimeoutValue.Allow : ApprovalTimeoutValue.Deny)
             : undefined;
         this.emit(WebChatEventType.ToolCall, {
             approvalId, toolCallId: toolCall.id, name: toolCall.name, args: toolCall.args,
             remainSec: remainSec > 0 ? remainSec : undefined,
             timeoutValue,
+            approvalOnce: toolCall.approvalOnce,
         });
     }
 

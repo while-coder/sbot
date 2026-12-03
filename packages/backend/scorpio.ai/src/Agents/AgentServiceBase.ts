@@ -69,11 +69,16 @@ export interface IAgentCallback {
      */
     onStreamMessage?(message: ChatMessage): Promise<void>;
 
+    onTaskStreamMessage?(thinkId: string, message: ChatMessage): Promise<void>;
+
     /**
      * 工具执行前进行确认
      * @returns ToolApproval 枚举，表示执行意图
      */
     executeTool?(toolCall: ChatToolCall, signal?: AbortSignal): Promise<ToolApproval>;
+
+    /** A request from an external agent that must use the channel's interactive approval. */
+    approveExternalTool?(toolCall: ChatToolCall, signal?: AbortSignal): Promise<ToolApproval>;
 
     /**
      * 每次模型调用后报告 token 用量
@@ -118,6 +123,8 @@ export class AgentCancelledError extends Error {
 }
 
 export abstract class AgentServiceBase {
+    get supportsSteering(): boolean { return false; }
+
     protected saverService: IAgentSaverService;
     protected loggerService?: ILoggerService;
     protected logger?: ILogger;

@@ -14,6 +14,7 @@ import AgentSkillsModal from './modals/AgentSkillsModal.vue'
 import McpToolsModal from '@/components/modals/McpToolsModal.vue'
 import SkillViewerModal from '@/components/modals/SkillViewerModal.vue'
 import type { SkillItem, McpItem, McpTool } from '@/shared/types'
+import { AgentMode } from '@/shared/types'
 import { sourceBadgeStyle, badgePrivate } from '@/utils/badges'
 import { serverAddr } from '@/utils/mcpSchema'
 import { useResourceRefs } from '@/composables/useResourceRefs'
@@ -151,6 +152,10 @@ async function loadMcp(id: string) {
 
 async function onExpand(row: AgentRow, expanded: boolean) {
   if (!expanded) return
+  if (row.type === AgentMode.CodexCli) {
+    activeTabs.value[row.id] = 'config'
+    return
+  }
   if (!activeTabs.value[row.id]) activeTabs.value[row.id] = 'config'
   await Promise.all([loadSkills(row.id), loadMcp(row.id)])
 }
@@ -266,6 +271,7 @@ async function refresh() {
 
 function tabsForAgent(id: string): { key: 'config' | 'skills' | 'mcp'; label: string }[] {
   const tabs: { key: 'config' | 'skills' | 'mcp'; label: string }[] = [{ key: 'config', label: t('agents.tab_config') }]
+  if (agents.value[id]?.type === AgentMode.CodexCli) return tabs
   tabs.push({ key: 'skills', label: `${t('agents.tab_skills')} (${getSkills(id).length + getGlobals(id).length})` })
   tabs.push({ key: 'mcp', label: `${t('agents.tab_tools')} (${getMcpGlobals(id).length + getMcpServers(id).length})` })
   return tabs
@@ -403,8 +409,8 @@ async function saveMcpParams() {
         <template #ops="{ row }">
           <div class="ops-cell">
             <SButton type="outline" size="small" @click="agentModal?.open(row.id)">{{ t('common.edit') }}</SButton>
-            <SButton type="outline" size="small" @click="agentMcpModal?.open(row.id)">{{ t('agents.tab_tools') }}</SButton>
-            <SButton type="outline" size="small" @click="agentSkillsModal?.open(row.id)">{{ t('agents.tab_skills') }}</SButton>
+            <SButton v-if="row.type !== AgentMode.CodexCli" type="outline" size="small" @click="agentMcpModal?.open(row.id)">{{ t('agents.tab_tools') }}</SButton>
+            <SButton v-if="row.type !== AgentMode.CodexCli" type="outline" size="small" @click="agentSkillsModal?.open(row.id)">{{ t('agents.tab_skills') }}</SButton>
             <SButton type="error" size="small" @click="removeAgent(row.id)">{{ t('common.delete') }}</SButton>
           </div>
         </template>
@@ -421,7 +427,7 @@ async function saveMcpParams() {
           </div>
 
           <div class="agent-tab-content">
-            <template v-if="getTab(row.id) === 'config'">
+            <template v-if="row.type === AgentMode.CodexCli || getTab(row.id) === 'config'">
               <SCard :title="t('agents.basic_info')" class="agent-info-card">
                 <SInfoTable variant="compact" label-width="140px">
                   <SInfoRow :label="t('common.id')" mono>{{ row.id }}</SInfoRow>
@@ -431,12 +437,12 @@ async function saveMcpParams() {
                   </SInfoRow>
                   <SInfoRow v-if="row.model" :label="t('agents.model_col')">{{ modelName(row.model) }}</SInfoRow>
                   <SInfoRow v-if="row.saver" :label="t('agents.storage_label')" mono>{{ row.saver }}</SInfoRow>
-                  <SInfoRow :label="t('agents.tab_skills')">
+                  <SInfoRow v-if="row.type !== AgentMode.CodexCli" :label="t('agents.tab_skills')">
                     <span v-if="row.skills === '*'" class="config-badge config-badge-info">{{ t('agents.use_all') }}</span>
                     <span v-else-if="Array.isArray(row.skills) && row.skills.length" class="info-count">{{ row.skills.length }} {{ t('agents.items_selected') }}</span>
                     <span v-else class="info-dash">-</span>
                   </SInfoRow>
-                  <SInfoRow :label="t('agents.tab_tools')">
+                  <SInfoRow v-if="row.type !== AgentMode.CodexCli" :label="t('agents.tab_tools')">
                     <span v-if="row.mcp === '*'" class="config-badge config-badge-info">{{ t('agents.use_all') }}</span>
                     <span v-else-if="Array.isArray(row.mcp) && row.mcp.length" class="info-count">{{ row.mcp.length }} {{ t('agents.items_selected') }}</span>
                     <span v-else class="info-dash">-</span>

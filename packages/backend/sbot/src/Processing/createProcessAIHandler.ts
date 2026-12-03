@@ -1,7 +1,7 @@
 import { ASK_TOOL_NAME, createAskTool, type ProcessAIHandler } from "channel.base";
 import { MessageRole, ToolApproval, TurnSteering, UPDATE_PLAN_TOOL_NAME, type TokenUsage, type ChatMessage, type MessageContent, saveMessageAttachments, displayMessageAttachments } from "scorpio.ai";
 import { channelDataService } from "../Session/ChannelDataService";
-import { config } from "../Core/Config";
+import { AgentMode, config } from "../Core/Config";
 import { buildExecuteTool } from "./buildExecuteTool";
 import { updateUsageStats, type UsageContext } from "./updateUsageStats";
 import { WebChatEventType, WEB_CHANNEL_ID, ApprovalTimeoutValue } from "@sbot/shared";
@@ -26,6 +26,8 @@ export function createProcessAIHandler(): ProcessAIHandler {
         if (!channel) throw new Error(`Channel config not found: ${channelId}`);
 
         const agentId = resolved.agentId;
+        const agentEntry = config.getAgent(agentId);
+        const useSbotRuntime = agentEntry.type !== AgentMode.CodexCli;
         const saverId = resolved.saver;
         let workPath = args.workPath || resolved.workPath;
         const autoApproveAllTools = resolved.autoApproveAllTools ?? false;
@@ -56,9 +58,9 @@ export function createProcessAIHandler(): ProcessAIHandler {
         const headless: boolean = args?.headless ?? false;
         const supportsTaskPlan = !headless && channelId === WEB_CHANNEL_ID;
         const extraAgentTools = args?.agentTools;
-        let baseTools = await sessionHandler.buildAgentTools(args);
+        let baseTools = useSbotRuntime ? await sessionHandler.buildAgentTools(args) : [];
         const whitelist: string[] | undefined = args?.toolWhitelist ?? channel.tools;
-        const askEnabled = !headless && sessionHandler.supportsAsk && (whitelist === undefined || whitelist.includes(ASK_TOOL_NAME));
+        const askEnabled = useSbotRuntime && !headless && sessionHandler.supportsAsk && (whitelist === undefined || whitelist.includes(ASK_TOOL_NAME));
         if (whitelist !== undefined && baseTools?.length) {
             const allowedSet = new Set(whitelist);
             baseTools = baseTools.filter(t => allowedSet.has(t.name));
@@ -71,8 +73,7 @@ export function createProcessAIHandler(): ProcessAIHandler {
 
         let usageContext: UsageContext;
         try {
-            const agentEntry = config.getAgent(agentId);
-            const agentModel = agentEntry.model;
+            const agentModel = agentEntry.type === AgentMode.CodexCli ? undefined : agentEntry.model;
             const namedModel = agentModel ? config.settings.models?.[agentModel] : undefined;
             usageContext = {
                 agentId,
@@ -117,6 +118,7 @@ export function createProcessAIHandler(): ProcessAIHandler {
         const onStreamMessage = verbose
             ? (msg: ChatMessage) => sessionHandler.onStreamMessage(msg, args)
             : undefined;
+        const webInteractive = !headless && channelId === WEB_CHANNEL_ID;
 
         const showAsk = async (ask: PendingAsk) => {
             sessionManager.scheduleAskTimeout(ask, args as ChannelRouteArgs);
@@ -153,7 +155,7 @@ export function createProcessAIHandler(): ProcessAIHandler {
         }
 
         const resumeFromHistory = submission !== undefined;
-        const steering = !headless && channelId === WEB_CHANNEL_ID ? new TurnSteering() : undefined;
+        const steering = webInteractive ? new TurnSteering() : undefined;
         args.registerSteering?.((input: MessageContent, onRejected: () => void) => steering?.offer({
             prepare: () => saveMessageAttachments(input, directory),
             onPersisted: content => publishHuman(content, true),
@@ -169,6 +171,12 @@ export function createProcessAIHandler(): ProcessAIHandler {
                 query,
                 callbacks: {
                     onMessage, onStreamMessage, onUsage, steering, resumeFromHistory, supportsTaskPlan,
+                    onTaskStreamMessage: verbose && webInteractive ? async (thinkId, message) => {
+                        webService.broadcast(JSON.stringify({
+                            profileId: String(profile.id), type: WebChatEventType.Stream, data: { thinkId, content: message.content },
+                        }));
+                    } : undefined,
+                    approveExternalTool: webInteractive ? (call, signal) => sessionHandler.executeApproval(call, signal) : undefined,
                     executeTool: (call, signal) => askEnabled && call.name === ASK_TOOL_NAME
                         ? Promise.resolve(ToolApproval.Allow) : approveTool(call, signal),
                     turnTools: askEnabled ? [createAskTool()] : undefined,

@@ -16,7 +16,7 @@ import {
 import { AgendaPluginLease } from "agent.agenda";
 import { MemoryPluginLease } from "agent.memory";
 import { loadPrompt } from "../Core/PromptLoader";
-import { config } from "../Core/Config";
+import { AgentMode, config } from "../Core/Config";
 import { loadWorkspaceContext } from "../Core/WorkspaceContext";
 
 import { AgentFactory } from "./AgentFactory";
@@ -73,6 +73,7 @@ export class AgentRunner {
         if (!saverId.trim())   throw new Error("saver not specified");
         if (!threadId.trim())  throw new Error("threadId not specified");
 
+        const useSbotRuntime = config.getAgent(agentId).type !== AgentMode.CodexCli;
         const signal = sessionManager.getOrCreate(threadId).signal;
         const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
         const assetsDir = config.getConfigPath('assets', true);
@@ -93,7 +94,7 @@ export class AgentRunner {
         if (!existsSync(workPath)) mkdirSync(workPath, { recursive: true });
 
         /** 静态 system prompts（可缓存）：instruction → environment → channel */
-        const extraPrompts: string[] = [
+        const extraPrompts: string[] = useSbotRuntime ? [
             loadPrompt('system/instruction.txt'),
             loadPrompt('system/environment.txt', {
                 timezone,
@@ -103,16 +104,16 @@ export class AgentRunner {
                 workPath,
             }),
             ...(channelPrompt?.trim() ? [channelPrompt] : []),
-        ];
+        ] : [];
 
         /** 动态 system prompts（每次请求变化，不可缓存） */
-        const dynamicPrompts: string[] = [
+        const dynamicPrompts: string[] = useSbotRuntime ? [
             AgentRunner.createCurrentTimePrompt(timezone),
             ...(extraInfo?.trim() ? [extraInfo] : []),
-        ];
+        ] : [];
 
         // 目录级上下文自动发现（SBOT.md / AGENTS.md 等），可由 profile/channel 配置关闭
-        if (!options.disableWorkspaceContext) {
+        if (useSbotRuntime && !options.disableWorkspaceContext) {
             const contextFiles = loadWorkspaceContext(workPath, config.settings.contextFileNames);
             if (contextFiles.length > 0) {
                 const contextContent = contextFiles
@@ -133,8 +134,10 @@ export class AgentRunner {
         let agent: Awaited<ReturnType<typeof AgentFactory.create>> | undefined;
         let saverHandle: Awaited<ReturnType<ReturnType<typeof SaverPool.getInstance>['acquire']>> | undefined;
         try {
-            memoryLease = AgentRunner.registerMemoryPlugin(container, options.memoryId, memoryWorkPath);
-            agendaLease = AgentRunner.registerAgendaPlugin(container, options.agendaId);
+            if (useSbotRuntime) {
+                memoryLease = AgentRunner.registerMemoryPlugin(container, options.memoryId, memoryWorkPath);
+                agendaLease = AgentRunner.registerAgendaPlugin(container, options.agendaId);
+            }
             saverHandle = await SaverPool.getInstance().acquire(saverId, threadId);
             container.registerInstance(IAgentSaverService, saverHandle.saver);
 

@@ -1,4 +1,4 @@
-import { config } from '../../Core/Config';
+import { AgentMode, config } from '../../Core/Config';
 import { globalAgentToolService, BuiltinProvider } from '../../Agent/GlobalAgentToolService';
 import { globalSkillService } from '../../Agent/GlobalSkillService';
 
@@ -28,6 +28,7 @@ function listGlobalMcps(): { id: string; name: string; description: string }[] {
 export function resolveAgentMcp(agentId: string): CapabilityItem[] {
     let agent: any;
     try { agent = config.getAgent(agentId); } catch { return []; }
+    if (agent.type === AgentMode.CodexCli) return [];
     const mcp = agent?.mcp;
     const all = listGlobalMcps();
     const exclude = new Set<string>(Array.isArray(agent?.mcpExclude) ? agent.mcpExclude : []);
@@ -46,6 +47,7 @@ export function resolveAgentMcp(agentId: string): CapabilityItem[] {
 export function resolveAgentSkills(agentId: string): CapabilityItem[] {
     let agent: any;
     try { agent = config.getAgent(agentId); } catch { return []; }
+    if (agent.type === AgentMode.CodexCli) return [];
     const skills = agent?.skills;
     const all = globalSkillService.getAllSkills();
     const exclude = new Set<string>(Array.isArray(agent?.skillsExclude) ? agent.skillsExclude : []);

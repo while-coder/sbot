@@ -18,6 +18,7 @@ export interface ChatToolCall {
   name: string;
   args: Record<string, any>;
   type?: string;
+  approvalOnce?: boolean;
 }
 
 export const ContentPartType = {

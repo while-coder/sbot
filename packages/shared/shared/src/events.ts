@@ -38,9 +38,9 @@ export type AskQuestionSpec =
   | { type: AskQuestionType.Input;    label: string; placeholder?: string }
 
 export interface HumanData    { content: DisplayContent; steered?: boolean }
-export interface StreamData   { content: DisplayContent }
+export interface StreamData   { content: DisplayContent; thinkId?: string }
 export interface MessageData  { message: ChatMessage; thinkId?: string; taskId?: string; createdAt: number; kind?: string }
-export interface ToolCallData { approvalId: string; toolCallId?: string; name: string; args: Record<string, any>; remainSec?: number; timeoutValue?: ApprovalTimeoutValue }
+export interface ToolCallData { approvalId: string; toolCallId?: string; name: string; args: Record<string, any>; remainSec?: number; timeoutValue?: ApprovalTimeoutValue; approvalOnce?: boolean }
 export interface ApprovalDoneData { id: string }
 export interface AskData      { id: string; title?: string; questions: AskQuestionSpec[]; remainSec?: number }
 export interface AskDoneData  { id: string }

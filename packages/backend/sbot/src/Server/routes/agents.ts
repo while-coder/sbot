@@ -50,6 +50,9 @@ export class AgentRoutes {
         app.post('/api/agents/:id/generate-desc', api(async req => {
             const id = req.params.id as string;
             const agent = config.getAgent(id) as any;
+            if (agent.type === AgentMode.CodexCli) {
+                return { desc: "Delegate coding and repository work in the current workspace to the local Codex CLI. Supports analyzing code, editing files, and running project commands within Codex's configured permissions." };
+            }
 
             const mcp = resolveAgentMcp(id);
             const skills = resolveAgentSkills(id);

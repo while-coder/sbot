@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { MessageRole, MessageKind } from '../types'
-import type { StoredMessage, ToolCall, ChatLabels, DisplayContent } from '../types'
+import type { StoredMessage, ToolCall, ChatLabels, DisplayContent, ToolCallEvent, ToolApprovalPayload } from '../types'
 
 function isArchived(m: StoredMessage): boolean {
   return m.kind === MessageKind.Archive
@@ -33,6 +33,8 @@ const props = withDefaults(defineProps<{
   showDateSeparators?: boolean
   isStreaming?: boolean
   streamingContent?: DisplayContent
+  taskStreams?: Record<string, DisplayContent>
+  pendingApproval?: ToolCallEvent
   labels?: ChatLabels
   fetchFn?: (url: string) => Promise<any>
   onThinkClick?: (thinkId: string, taskId?: string, opts?: { live?: boolean }) => void
@@ -44,6 +46,7 @@ const props = withDefaults(defineProps<{
   streamingContent: '',
   onThinkClick: undefined,
 })
+const emit = defineEmits<{ approve: [payload: ToolApprovalPayload] }>()
 
 const L = computed(() => resolveLabels(props.labels))
 
@@ -312,8 +315,11 @@ function contentCharLen(content?: DisplayContent): number {
       ref="thinkDrawerRef"
       :thinks-url-prefix="thinksUrlPrefix"
       :tasks-url-prefix="tasksUrlPrefix"
+      :task-streams="taskStreams"
+      :pending-approval="pendingApproval"
       :labels="labels"
       :fetch-fn="fetchFn"
+      @approve="emit('approve', $event)"
     />
     <ImageLightbox ref="lightboxRef" :labels="labels" />
   </div>

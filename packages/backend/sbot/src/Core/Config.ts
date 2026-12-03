@@ -77,11 +77,15 @@ export interface ReactAgentEntry extends ToolAgentEntry {
 /**
  * Agent 配置条目（联合类型）
  */
-export type AgentEntry = SingleAgentEntry | ReactAgentEntry;
+export interface CodexCliAgentEntry extends BaseAgentEntry {
+  type: AgentMode.CodexCli;
+}
+
+export type AgentEntry = SingleAgentEntry | ReactAgentEntry | CodexCliAgentEntry;
 
 export function assertAgentModeAvailable(id: string, type: unknown): void {
-  if (type != null && type !== '' && type !== AgentMode.Single && type !== AgentMode.ReAct) {
-    throw Object.assign(new Error(`Agent "${id}" uses unsupported mode "${String(type)}". Choose Single or ReAct in its configuration.`), { status: 400 });
+  if (type != null && type !== '' && !Object.values(AgentMode).includes(type as AgentMode)) {
+    throw Object.assign(new Error(`Agent "${id}" uses unsupported mode "${String(type)}". Choose Single, ReAct or Codex CLI.`), { status: 400 });
   }
 }
 
@@ -172,7 +176,7 @@ class Config {
       const entry = JSON.parse(fs.readFileSync(agentJsonPath, 'utf-8')) as AgentEntry;
 
       const promptPath = path.join(agentDir, 'system-prompt.md');
-      if (fs.existsSync(promptPath)) {
+      if (entry.type !== AgentMode.CodexCli && fs.existsSync(promptPath)) {
         entry.systemPrompt = fs.readFileSync(promptPath, 'utf-8');
       }
 

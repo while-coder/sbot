@@ -55,8 +55,8 @@ onUnmounted(stopTimer)
       <span class="chatui-tool-approval-label">{{ L.executeTool }}<strong>{{ toolCall.name }}</strong></span>
       <div class="chatui-tool-approval-btns">
         <SButton size="small" @click="approve(ToolApproval.Allow)">{{ L.allow }}<span v-if="hasCountdown && timeoutOn === ToolApproval.Allow"> ({{ countdown }}s)</span></SButton>
-        <SButton type="outline" size="small" @click="approve(ToolApproval.AlwaysArgs)">{{ L.alwaysAllowArgs }}</SButton>
-        <SButton type="outline" size="small" @click="approve(ToolApproval.AlwaysTool)">{{ L.alwaysAllowAll }}</SButton>
+        <SButton v-if="!toolCall.approvalOnce" type="outline" size="small" @click="approve(ToolApproval.AlwaysArgs)">{{ L.alwaysAllowArgs }}</SButton>
+        <SButton v-if="!toolCall.approvalOnce" type="outline" size="small" @click="approve(ToolApproval.AlwaysTool)">{{ L.alwaysAllowAll }}</SButton>
         <SButton type="error" size="small" @click="approve(ToolApproval.Deny)">{{ L.deny }}<span v-if="hasCountdown && timeoutOn === ToolApproval.Deny"> ({{ countdown }}s)</span></SButton>
       </div>
     </div>

@@ -24,7 +24,7 @@ const allTagSuggestions = computed(() => {
   return Array.from(set).sort()
 })
 const modelOptions = modelManager.options
-const isSupportedMode = (type: string) => type === AgentMode.Single || type === AgentMode.ReAct
+const isSupportedMode = (type: string) => Object.values(AgentMode).includes(type as AgentMode)
 const agentOptions  = computed(() =>
   Object.entries(store.settings.agents || {}).map(([id, a]) => ({ id, label: (a as any).name || id, type: (a as any).type || '' }))
 )
@@ -78,18 +78,19 @@ async function save() {
   if (!form.value.name.trim()) { toast.show('error', t('common.name_required')); return }
   const { type } = form.value
   if (!isSupportedMode(type)) { toast.show('error', t('agents.unsupported_mode')); return }
-  if (!form.value.model) { toast.show('error', t('agents.error_model')); return }
+  if (type !== AgentMode.CodexCli && !form.value.model) { toast.show('error', t('agents.error_model')); return }
   if (type === AgentMode.ReAct && tempSubAgents.value.length === 0) {
     toast.show('error', t('agents.error_sub_agents')); return
   }
   try {
-    const config: AgentConfig = { type, model: form.value.model }
-
-    if (form.value.systemPrompt) config.systemPrompt = form.value.systemPrompt
-    if (form.value.autoApproveAllTools) (config as any).autoApproveAllTools = true
-
-    if (form.value.compactModel) (config as any).compactModel = form.value.compactModel
-    if (form.value.modelCallTimeout != null && form.value.modelCallTimeout > 0) config.modelCallTimeout = form.value.modelCallTimeout
+    const config: AgentConfig = { type }
+    if (type !== AgentMode.CodexCli) {
+      config.model = form.value.model
+      if (form.value.systemPrompt) config.systemPrompt = form.value.systemPrompt
+      if (form.value.autoApproveAllTools) config.autoApproveAllTools = true
+      if (form.value.compactModel) config.compactModel = form.value.compactModel
+      if (form.value.modelCallTimeout != null && form.value.modelCallTimeout > 0) config.modelCallTimeout = form.value.modelCallTimeout
+    }
     if (type === AgentMode.ReAct) {
       config.agents = tempSubAgents.value
     }
@@ -99,6 +100,7 @@ async function save() {
     const managedFields = new Set([...Object.keys(form.value), 'agents'])
     const toolFields = ['mcp', 'mcpExclude', 'mcpParams', 'skills', 'skillsExclude', 'autoApproveTools']
     for (const [key, value] of Object.entries(existing || {})) {
+      if (type === AgentMode.CodexCli && toolFields.includes(key)) continue
       if (!managedFields.has(key) && (isSupportedMode(existing.type || AgentMode.Single) || toolFields.includes(key))) {
         (config as any)[key] = value
       }
@@ -132,7 +134,7 @@ const subAgentExclude = ref('')
 function addSubAgent() {
   editingSubIdx.value   = -1
   subModalTitle.value   = t('agents.add_sub_title')
-  subAgentExclude.value = form.value.name
+  subAgentExclude.value = form.value.id
   subForm.value         = { id: '', desc: '' }
   showSubModal.value    = true
 }
@@ -140,7 +142,7 @@ function addSubAgent() {
 function editSubAgent(idx: number) {
   editingSubIdx.value   = idx
   subModalTitle.value   = t('agents.edit_sub_title')
-  subAgentExclude.value = form.value.name
+  subAgentExclude.value = form.value.id
   subForm.value         = { ...tempSubAgents.value[idx] }
   showSubModal.value    = true
 }
@@ -210,9 +212,12 @@ defineExpose({ open })
       <SSelect v-model:value="form.type" :options="[
         { value: AgentMode.Single, label: t('agents.type_single') },
         { value: AgentMode.ReAct, label: t('agents.type_react') },
+        { value: AgentMode.CodexCli, label: t('agents.type_codex_cli') },
       ]" />
     </SFormItem>
 
+    <SHint v-if="form.type === AgentMode.CodexCli">{{ t('agents.codex_cli_hint') }}</SHint>
+    <template v-else>
     <!-- 系统提示词 -->
     <SFormItem :label="t('agents.system_prompt')">
       <STextarea v-model:value="form.systemPrompt" :rows="3" :placeholder="t('agents.system_prompt_placeholder')" />
@@ -242,6 +247,7 @@ defineExpose({ open })
     >
       <SInput v-model:value.number="form.modelCallTimeout" type="number" :placeholder="t('agents.model_call_timeout_placeholder')" />
     </SFormItem>
+    </template>
 
     <!-- ReAct fields -->
     <template v-if="form.type === AgentMode.ReAct">

@@ -13,6 +13,7 @@ export enum SaverType {
 export enum AgentMode {
   Single     = "single",
   ReAct      = "react",
+  CodexCli   = "codex-cli",
 }
 
 export enum ModelProvider {
