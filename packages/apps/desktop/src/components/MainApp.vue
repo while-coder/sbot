@@ -9,7 +9,7 @@ import OnboardingCard from './OnboardingCard.vue'
 import SettingsApp from './settings/SettingsApp.vue'
 import { backend } from '../lib/backend'
 import { api } from '../lib/api'
-import { BUILTIN_AGENT_IDS, ensureBuiltinAgents } from '../lib/defaultAgent'
+import { BUILTIN_AGENT_IDS, LEGACY_DEFAULT_AGENT_IDS, ensureBuiltinAgents } from '../lib/defaultAgent'
 
 const ready = computed(() => backend.phase === 'ready' && !!backend.baseUrl)
 
@@ -35,10 +35,18 @@ watch(ready, (isReady) => {
 // ── Onboarding：没有可用模型时显示引导卡 ──
 
 const modelsConfigured = ref<boolean | null>(null)
+const builtinAgentIds = ref(BUILTIN_AGENT_IDS)
 
 async function refreshModelsConfigured(): Promise<void> {
   try {
-    const settings = await api.get<{ models?: Record<string, { model?: string }> }>('/api/settings')
+    const settings = await api.get<{
+      models?: Record<string, { model?: string }>
+      agents?: Record<string, unknown>
+    }>('/api/settings')
+    builtinAgentIds.value = [
+      ...BUILTIN_AGENT_IDS,
+      ...LEGACY_DEFAULT_AGENT_IDS.filter(id => settings?.agents?.[id]),
+    ]
     const models = settings?.models ?? {}
     const configured = Object.values(models).some(entry => !!entry.model?.trim())
     if (configured && modelsConfigured.value !== true) await ensureBuiltinAgents(models)
@@ -119,7 +127,7 @@ onUnmounted(() => {
       :transport="transport"
       :show-attachments="true"
       layout-mode="auto"
-      :builtin-agent-ids="BUILTIN_AGENT_IDS"
+      :builtin-agent-ids="builtinAgentIds"
       :hide-saver-select="true"
     />
 

@@ -12,11 +12,12 @@ export interface BuiltinAgentDef {
 }
 
 /** 新会话默认使用的内置 agent */
-export const DEFAULT_AGENT_ID = 'sbot-default'
+export const DEFAULT_AGENT_ID = 'default-agent'
+export const LEGACY_DEFAULT_AGENT_IDS = ['default', 'sbot-default']
 
 export const BUILTIN_AGENTS: BuiltinAgentDef[] = [
   {
-    id: 'sbot-default',
+    id: DEFAULT_AGENT_ID,
     name: '通用助手',
     prompt: `你是 sbot 的通用助手，一个友好、务实的 AI 助手。
 

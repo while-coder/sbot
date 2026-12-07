@@ -12,11 +12,11 @@ export { DEFAULT_PORT, SaverType, AgentMode, IntentFilterMode, SaverConfig, Chan
 
 export const isDev = process.env.NODE_ENV === 'development';
 
-const DEFAULT_MODEL_ID = 'sbot-default-model';
-const DEFAULT_AGENT_ID = 'sbot-default';
-const DEFAULT_SAVER_ID = 'sbot-default-saver';
-const DEFAULT_MEMORY_ID = 'sbot-default-memory';
-const DEFAULT_AGENDA_ID = 'sbot-default-agenda';
+const DEFAULT_MODEL_ID = 'default-model';
+const DEFAULT_AGENT_ID = 'default-agent';
+const DEFAULT_SAVER_ID = 'default-saver';
+const DEFAULT_MEMORY_ID = 'default-memory';
+const DEFAULT_AGENDA_ID = 'default-agenda';
 
 /**
  * session-only 端口覆盖（桌面启动器注入），优先级最高，绝不写入 settings.json
@@ -281,8 +281,9 @@ class Config {
   }
 
   isModelPlaceholder(id: string): boolean {
-    if (id.trim() !== DEFAULT_MODEL_ID) return false;
-    const model = this.getModel(id);
+    const modelId = id.trim();
+    if (modelId !== DEFAULT_MODEL_ID && modelId !== `sbot-${DEFAULT_MODEL_ID}`) return false;
+    const model = this.getModel(modelId);
     return !!model && !model.model?.trim();
   }
 

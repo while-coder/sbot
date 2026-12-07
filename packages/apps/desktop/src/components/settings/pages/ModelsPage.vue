@@ -9,7 +9,7 @@ import { api } from '../../../lib/api'
 import { emitSettingsChanged } from '../../../lib/settingsEvents'
 import { pickVisibleConfig } from '../../../lib/configField'
 import type { ConfigField } from '../../../lib/configField'
-import { setBuiltinAgentsModel } from '../../../lib/defaultAgent'
+import { DEFAULT_AGENT_ID, setBuiltinAgentsModel } from '../../../lib/defaultAgent'
 import SchemaForm from '../SchemaForm.vue'
 
 interface ModelConfigForm {
@@ -64,7 +64,7 @@ async function refresh(): Promise<void> {
     providers.value = providerList
     if (!defaultModelId.value) {
       defaultModelId.value =
-        settings.agents?.['sbot-default']?.model
+        settings.agents?.[DEFAULT_AGENT_ID]?.model
         || Object.keys(models.value)[0]
         || ''
     }
