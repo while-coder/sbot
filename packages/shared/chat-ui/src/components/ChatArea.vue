@@ -202,7 +202,7 @@ defineExpose({ scrollToBottom, focusInput })
         :is-streaming="isStreaming"
         :streaming-content="streamingContent"
         :task-streams="taskStreams"
-        :pending-approval="pendingToolCall?.approvalOnce ? pendingToolCall : undefined"
+        :pending-approval="pendingToolCall ?? undefined"
         :labels="labels"
         :fetch-fn="fetchThinks"
         @approve="emit('approve', $event)"

@@ -207,6 +207,7 @@ export class LarkSessionHandler extends ChannelSessionHandler<LarkChatProvider> 
   }
 
   protected async enterAsk(askId: string, remainSec: number, params: AskToolParams): Promise<void> {
+    if (!this.provider) return;
     const formElements = params.questions.map((q, i) =>
       this.buildQuestionRow(q.label, this.buildQuestionElements(q, `${i}`))
     );
@@ -219,7 +220,8 @@ export class LarkSessionHandler extends ChannelSessionHandler<LarkChatProvider> 
       form_action_type: 'submit',
       behaviors: [{ type: 'callback', value: { code: ACTION_ASK_FORM, data: { id: askId } } }],
     });
-    await this.provider?.insertElement(undefined, {
+    this.larkService.askCards.set(this.session.threadId, { id: askId, provider: this.provider });
+    this.provider.insertElement(undefined, {
       tag: 'form',
       element_id: EL_ASK_FORM,
       name: EL_ASK_FORM,
@@ -229,8 +231,11 @@ export class LarkSessionHandler extends ChannelSessionHandler<LarkChatProvider> 
     });
   }
 
-  protected async exitAsk(_askId: string): Promise<void> {
-    await this.provider?.deleteElement(EL_ASK_FORM);
+  protected async exitAsk(askId: string): Promise<void> {
+    const card = this.larkService.askCards.get(this.session.threadId);
+    if (card?.id !== askId) return;
+    this.larkService.askCards.delete(this.session.threadId);
+    card.provider.deleteElement(EL_ASK_FORM);
   }
 
   async onTriggerAction(args: LarkActionArgs): Promise<any> {

@@ -7,7 +7,7 @@ import { database } from "../Core/Database"
 import { SaverPool } from "../Agent/SaverPool"
 import { config, AgentMode, type ToolAgentEntry } from "../Core/Config"
 import { loadPrompt } from "../Core/PromptLoader"
-import { readPendingAsk, type PendingAsk } from "../Processing/PendingAsk"
+import { loadPendingAsk, readPendingAsk, type PendingAsk } from "../Processing/PendingAsk"
 
 const BUILTIN_ARG_LIST = 'list';
 const BUILTIN_ARG_RESET = 'reset';
@@ -177,7 +177,7 @@ export class ClearCommand implements ICommand {
             return mdTitle('无法获取 saver', mdText(formatError(e)));
         }
         try {
-            const ask = readPendingAsk(await handle.saver.getMessages());
+            const ask = await loadPendingAsk(handle.saver);
             await handle.saver.clearMessages();
             if (ask) await session.dismissPendingAsk(ask, this._context.args);
             session.settings = {};

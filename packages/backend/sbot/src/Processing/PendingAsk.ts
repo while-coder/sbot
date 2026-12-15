@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { ASK_TOOL_NAME, parseAskToolParams, type AskAnswers, type AskInfo } from "channel.base";
-import { MessageRole, type ChatMessage } from "scorpio.ai";
+import { ASK_TOOL_NAME, parseAskToolParams, type AskAnswers, type AskInfo, type AskToolParams } from "channel.base";
+import { MessageKind, MessageRole, type ChatMessage } from "scorpio.ai";
 import type { IAgentSaverService } from "scorpio.saver";
 
 const ASK_METADATA = "pendingAsk";
+const ASK_FOLLOW_UP = "askFollowUp";
+const ASK_CANCELLED = "askCancelled";
 
 interface AskMetadata {
     id: string;
@@ -16,7 +18,7 @@ interface AskMetadata {
 
 export type AskSubmission =
     | { id: string; answers: AskAnswers; receivedAt: number }
-    | { id: string; reason: "timeout" | "superseded" };
+    | { id: string; reason: "timeout" | "cancelled" };
 
 export function markPendingAsk(message: ChatMessage, owner: {
     dbSessionId: number;
@@ -52,15 +54,50 @@ export function readPendingAsk(history: readonly ChatMessage[]) {
     const params = parseAskToolParams(call?.args);
     if (!params || !call?.id) return;
     const results = new Map(history.slice(index + 1).map(result => [result.tool_call_id, result]));
+    const result = results.get(call.id);
+    if (result?.additional_kwargs?.[ASK_CANCELLED]) return;
     return {
         ...metadata,
+        originalId: metadata.id,
         params,
-        result: results.get(call.id),
+        result,
         remainingCalls: (message.tool_calls ?? []).filter(call => call.id && !results.has(call.id)),
     };
 }
 
 export type PendingAsk = NonNullable<ReturnType<typeof readPendingAsk>>;
+
+export async function loadPendingAsk(saver: IAgentSaverService, history?: readonly ChatMessage[]) {
+    const ask = readPendingAsk(history ?? await saver.getMessages());
+    if (!ask) return;
+
+    const followUps: ChatMessage[] = [];
+    for (const { kind, message } of await saver.getAllMessages(true)) {
+        const data = message.additional_kwargs?.[ASK_FOLLOW_UP];
+        if (kind !== MessageKind.Command || data?.originalId !== ask.originalId) continue;
+        followUps.push({ role: message.role, content: message.content });
+        const replacement = parseAskToolParams(data.params);
+        if (replacement && typeof data.id === 'string') {
+            ask.id = data.id;
+            ask.params = replacement;
+        }
+    }
+    return { ...ask, followUps };
+}
+
+export async function saveAskFollowUp(
+    saver: IAgentSaverService, ask: PendingAsk, message: ChatMessage, params?: AskToolParams,
+): Promise<PendingAsk> {
+    const updated = params ? { ...ask, id: randomUUID(), params } : ask;
+    // Keep the tool call pending in model history. A replacement and its reply
+    // are stored together, so reconnects resolve the same active form.
+    const metadata = { originalId: ask.originalId, ...(params && { id: updated.id, params }) };
+    await saver.pushMessage({
+        ...message,
+        additional_kwargs: { ...message.additional_kwargs, [ASK_FOLLOW_UP]: metadata },
+    }, { kind: MessageKind.Command });
+    return updated;
+}
 
 export function getAskInfo(ask: PendingAsk): AskInfo {
     return {
@@ -76,7 +113,9 @@ export async function saveAskResult(saver: IAgentSaverService, ask: PendingAsk, 
     if (ask.result) return ask.result;
     const reason = 'reason' in submission ? submission.reason
         : ask.deadline !== undefined && submission.receivedAt >= ask.deadline ? 'timeout' : undefined;
-    let content = reason === 'superseded' ? 'The user sent a new chat message instead of submitting this form.' : ask.timeoutMessage;
+    let content = reason === 'cancelled'
+        ? 'The user cancelled this question. Leave the pending work stopped until the user requests it again.'
+        : ask.timeoutMessage;
     if (!reason && 'answers' in submission) {
         const answers = Object.fromEntries(ask.params.questions.flatMap<[string, string | string[]]>((question, index) => {
             const answer = submission.answers[String(index)];
@@ -102,6 +141,7 @@ export async function saveAskResult(saver: IAgentSaverService, ask: PendingAsk, 
     const result: ChatMessage = {
         role: MessageRole.Tool, tool_call_id: ask.toolCallId, name: ASK_TOOL_NAME,
         content, ...(reason ? { status: 'error' } : {}),
+        ...(reason === 'cancelled' ? { additional_kwargs: { [ASK_CANCELLED]: true } } : {}),
     };
     await saver.pushMessage(result);
     return result;

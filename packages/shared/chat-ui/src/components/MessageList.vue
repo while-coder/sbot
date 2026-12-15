@@ -63,6 +63,7 @@ const toolResultMap = computed(() => {
 const toolResultPreviewMap = computed(() => {
   const map = new Map<string, string>()
   for (const [toolCallId, msg] of toolResultMap.value) {
+    if (msg.message.status === 'running') continue
     const preview = resultPreviewFromMessage(msg)
     if (preview) map.set(toolCallId, preview)
   }
@@ -130,6 +131,14 @@ function isToolRunning(toolCallId: string): boolean {
   return findToolResult(toolCallId)?.message.status === 'running'
 }
 
+function toolStatusLabel(toolCallId: string) {
+  const result = findToolResult(toolCallId)
+  if (result?.message.status === 'error') return 'toolFailed'
+  if ((!result || result.message.status === 'running') && props.pendingApproval?.toolCallId === toolCallId) return 'toolPendingApproval'
+  if (result?.message.status === 'running') return 'toolRunning'
+  return result ? 'toolCompleted' : 'toolWaiting'
+}
+
 /** 运行中的 thinkId 集合，用于在子任务结束时通知已打开的 Drawer 停止轮询。 */
 const runningThinkIds = computed(() => {
   const ids = new Set<string>()
@@ -156,7 +165,8 @@ function contentCharLen(content?: DisplayContent): number {
   if (typeof content === 'string') return content.length
   let n = 0
   for (const p of content) {
-    if (p && typeof p === 'object' && p.type === 'text' && typeof p.text === 'string') {
+    if (typeof p === 'string') n += p.length
+    else if (p && typeof p === 'object' && p.type === 'text' && typeof p.text === 'string') {
       n += p.text.length
     }
   }
@@ -209,61 +219,67 @@ function contentCharLen(content?: DisplayContent): number {
 
           <!-- Tool calls -->
           <div v-if="msg.message.tool_calls?.length" class="msg-tool-calls">
-            <div class="msg-role has-think">
+            <div v-if="msg.message.tool_calls.length > 1 || (!msg.message.content && (isArchived(msg) || isCommand(msg) || isException(msg) || (msg.thinkId && thinksUrlPrefix)))" class="tool-call-group-label msg-role">
               {{ tpl(L.toolCalls, { count: msg.message.tool_calls.length }) }}
               <span v-if="isArchived(msg) && !msg.message.content" class="msg-archived-tag">{{ L.archivedTag }}</span>
               <span v-if="isCommand(msg) && !msg.message.content" class="msg-kind-tag msg-kind-command">{{ L.commandTag }}</span>
               <span v-if="isException(msg) && !msg.message.content" class="msg-kind-tag msg-kind-exception">{{ L.exceptionTag }}</span>
-              <div v-if="msg.thinkId && thinksUrlPrefix && !msg.message.content" class="think-toggle" @click="openThink(msg.thinkId!, msg.taskId)">
+              <button v-if="msg.thinkId && thinksUrlPrefix && !msg.message.content" type="button" class="think-toggle" @click="openThink(msg.thinkId, msg.taskId)">
                 <span>▸</span><span>{{ L.think }}</span>
-              </div>
-            </div>
-            <div v-for="tc in (msg.message.tool_calls as ToolCall[])" :key="tc.id" class="tool-call-item">
-              <button
-                type="button"
-                class="tool-call-header"
-                :class="{ expanded: isToolCallExpanded(tc.id) }"
-                :aria-expanded="isToolCallExpanded(tc.id)"
-                @click="toggleToolCall(tc.id)"
-              >
-                <span class="tool-call-name">{{ tc.name }}</span>
-                <span class="tool-call-summary">
-                  <span v-if="inlineArgs(tc)" class="tool-call-inline-args" :title="inlineArgs(tc)">{{ inlineArgs(tc) }}</span>
-                  <!-- 子任务进行中且未展开：不必先展开 tool_call，直接从这里进思考过程。
-                       展开后详情区已有同样的入口，这里就不再重复 -->
-                  <span
-                    v-if="isToolRunning(tc.id) && !isToolCallExpanded(tc.id) && findToolResult(tc.id)?.thinkId && thinksUrlPrefix"
-                    class="think-toggle think-toggle-running"
-                    @click.stop="openThink(findToolResult(tc.id)!.thinkId!, findToolResult(tc.id)!.taskId, { live: true })"
-                  >
-                    <span class="think-live-dot" /><span>{{ L.thinking }}</span>
-                  </span>
-                  <span v-else-if="toolResultPreviewMap.get(tc.id)" class="tool-call-result-preview" :title="toolResultPreviewMap.get(tc.id)">↳ {{ toolResultPreviewMap.get(tc.id) }}</span>
-                </span>
               </button>
-              <!-- inner 包一层：grid-template-rows: 0fr 的折叠动画只能约束单个子元素 -->
-              <div class="tool-call-detail" :class="{ show: isToolCallExpanded(tc.id) }">
-                <div class="tool-call-detail-inner">
-                  <div class="tool-call-args">{{ JSON.stringify(tc.args, null, 2) }}</div>
-                  <template v-if="findToolResult(tc.id)">
-                    <!-- 进行中时没有结果体，只剩一个入口按钮：去掉水平内边距，让它与上方 args 块左对齐 -->
-                    <div class="tool-call-result" :class="{ 'is-running': isToolRunning(tc.id) }">
-                      <div class="tool-call-result-top">
-                        <!-- 进行中时不显示标题：按钮本身就写着"思考中" -->
-                        <div v-if="!isToolRunning(tc.id)" class="tool-call-result-label">{{ L.toolResult }}</div>
-                        <span v-if="!isToolRunning(tc.id)" class="msg-char-len" :title="`${contentCharLen(findToolResult(tc.id)!.message.content)} chars`">{{ contentCharLen(findToolResult(tc.id)!.message.content) }} chars</span>
-                        <div v-if="findToolResult(tc.id)?.thinkId && thinksUrlPrefix"
-                          class="think-toggle" :class="{ 'think-toggle-running': isToolRunning(tc.id) }"
-                          @click="openThink(findToolResult(tc.id)!.thinkId!, findToolResult(tc.id)!.taskId, { live: isToolRunning(tc.id) })">
-                          <span v-if="isToolRunning(tc.id)" class="think-live-dot" /><span v-else>▸</span><span>{{ isToolRunning(tc.id) ? L.thinking : L.think }}</span>
-                        </div>
-                      </div>
-                      <!-- 进行中的占位没有 content，不渲染结果体 -->
-                      <ContentParts v-if="!isToolRunning(tc.id)" :content="findToolResult(tc.id)!.message.content"
-                        text-class="md-content tool-result-content"
-                        @open-image="openLightbox" />
+            </div>
+            <div class="tool-call-list">
+              <div v-for="tc in msg.message.tool_calls" :key="tc.id" class="tool-call-item">
+                <div class="tool-call-head" :class="{ expanded: isToolCallExpanded(tc.id) }">
+                  <button
+                    type="button"
+                    class="tool-call-header"
+                    :aria-expanded="isToolCallExpanded(tc.id)"
+                    @click="toggleToolCall(tc.id)"
+                  >
+                    <span class="tool-call-name" :title="tc.name">{{ tc.name }}</span>
+                    <span class="tool-call-status" :data-status="toolStatusLabel(tc.id)">{{ L[toolStatusLabel(tc.id)] }}</span>
+                    <span class="tool-call-chevron" aria-hidden="true"></span>
+                    <span v-if="!isToolCallExpanded(tc.id) && inlineArgs(tc)" class="tool-call-inline-args" :title="inlineArgs(tc)">{{ inlineArgs(tc) }}</span>
+                    <span v-if="!isToolCallExpanded(tc.id) && toolResultPreviewMap.has(tc.id)" class="tool-call-result-preview"
+                      :title="toolResultPreviewMap.get(tc.id)">{{ toolResultPreviewMap.get(tc.id) }}</span>
+                  </button>
+                  <button
+                    v-if="isToolRunning(tc.id) && !isToolCallExpanded(tc.id) && findToolResult(tc.id)?.thinkId && thinksUrlPrefix"
+                    type="button"
+                    class="think-toggle tool-call-think"
+                    @click="openThink(findToolResult(tc.id)!.thinkId!, findToolResult(tc.id)!.taskId, { live: true })"
+                  >{{ L.think }}</button>
+                </div>
+                <div v-if="isToolCallExpanded(tc.id)" class="tool-call-detail">
+                  <div class="tool-call-detail-label">{{ L.toolArgs }}</div>
+                  <pre v-if="tc.args != null" class="tool-call-args" tabindex="0" :aria-label="L.toolArgs">{{ JSON.stringify(tc.args, null, 2) }}</pre>
+                  <p v-else class="tool-call-empty">{{ L.toolNoArgs }}</p>
+                  <div v-if="findToolResult(tc.id)" class="tool-call-result">
+                    <div class="tool-call-result-top">
+                      <template v-if="!isToolRunning(tc.id)">
+                        <div class="tool-call-detail-label">{{ L.toolResult }}</div>
+                        <span v-if="contentCharLen(findToolResult(tc.id)!.message.content)" class="msg-char-len">
+                          {{ tpl(L.toolResultChars, { count: contentCharLen(findToolResult(tc.id)!.message.content) }) }}
+                        </span>
+                      </template>
+                      <button
+                        v-if="findToolResult(tc.id)?.thinkId && thinksUrlPrefix"
+                        type="button"
+                        class="think-toggle"
+                        @click="openThink(findToolResult(tc.id)!.thinkId!, findToolResult(tc.id)!.taskId, { live: isToolRunning(tc.id) })"
+                      >{{ L.think }}</button>
                     </div>
-                  </template>
+                    <template v-if="!isToolRunning(tc.id)">
+                      <div v-if="getContentParts(findToolResult(tc.id)!.message.content).length" class="tool-call-output"
+                        role="group" tabindex="0" :aria-label="L.toolResult">
+                        <ContentParts :content="findToolResult(tc.id)!.message.content"
+                          text-class="md-content tool-result-content"
+                          @open-image="openLightbox" />
+                      </div>
+                      <p v-else class="tool-call-empty">{{ L.toolEmptyResult }}</p>
+                    </template>
+                  </div>
                 </div>
               </div>
             </div>
@@ -316,7 +332,7 @@ function contentCharLen(content?: DisplayContent): number {
       :thinks-url-prefix="thinksUrlPrefix"
       :tasks-url-prefix="tasksUrlPrefix"
       :task-streams="taskStreams"
-      :pending-approval="pendingApproval"
+      :pending-approval="pendingApproval?.approvalOnce ? pendingApproval : undefined"
       :labels="labels"
       :fetch-fn="fetchFn"
       @approve="emit('approve', $event)"
@@ -461,148 +477,188 @@ function contentCharLen(content?: DisplayContent): number {
 :deep(.inline-audio audio) { max-width: 100%; border-radius: 6px; }
 
 /* Tool calls */
-/* 宽度由布局给定，不由内容决定：否则折叠态是 "grep" 的窄宽度，
-   展开态是 args JSON 最长行的宽度，切换时整块会横向跳变。 */
 .msg-tool-calls {
-  background: var(--chatui-bg-ai);
-  border: 1px solid var(--chatui-border);
-  border-radius: 8px;
-  padding: 10px 12px;
-  margin-top: 6px;
-  font-size: 12px;
-  width: 100%;
-  max-width: 90%;
   box-sizing: border-box;
+  width: 90%;
+  min-width: 0;
+  margin-top: 4px;
+  font-size: 12px;
 }
-.msg-role.has-think {
+.tool-call-group-label {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 5px 2px;
 }
-.tool-call-item {
+.tool-call-list {
+  background: var(--chatui-bg-surface);
   border: 1px solid var(--chatui-border);
-  border-radius: 6px;
-  margin-top: 6px;
-  overflow: hidden;
-  /* min-width 默认是 max-content，不归零会让长内容顶穿上面的宽度约束 */
-  min-width: 0;
-}
-.tool-call-header {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  padding: 6px 10px;
-  cursor: pointer;
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: start;
-  gap: 8px;
-  font-weight: 500;
-  font: inherit;
-  text-align: left;
-  user-select: none;
-  min-width: 0;
-}
-.tool-call-header::after {
-  content: '▶';
-  font-size: 10px;
-  color: var(--chatui-fg-secondary);
-  align-self: center;
-}
-.tool-call-header.expanded::after { content: '▼'; }
-.tool-call-name {
-  font-family: monospace;
-  font-size: 12px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--chatui-bg-code, var(--chatui-bg-soft));
-  color: var(--chatui-fg);
-  white-space: nowrap;
-  align-self: center;
-}
-.tool-call-summary {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  overflow: hidden;
-  padding-top: 2px;
-}
-/* 按钮按内容宽度收缩。注意不能改父级的 align-items：摘要行要靠 stretch 拿到
-   确定宽度，text-overflow: ellipsis 才生效。 */
-.tool-call-summary > .think-toggle { align-self: flex-start; }
-.tool-call-inline-args {
-  font-family: monospace;
-  font-size: 11px;
-  color: var(--chatui-fg-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.tool-call-result-preview {
-  font-size: 11px;
-  color: var(--chatui-fg-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  opacity: 0.85;
-}
-.tool-call-header.expanded .tool-call-result-preview { display: none; }
-/* 展开只改变高度，从不改变宽度 */
-.tool-call-detail {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.18s ease;
-  min-width: 0;
-}
-.tool-call-detail.show { grid-template-rows: 1fr; }
-.tool-call-detail-inner {
-  min-height: 0;
-  min-width: 0;
+  border-radius: 8px;
   overflow: hidden;
 }
-@media (prefers-reduced-motion: reduce) {
-  .tool-call-detail { transition: none; }
-}
-.tool-call-args {
-  font-family: monospace;
-  font-size: 11px;
-  white-space: pre-wrap;
-  /* anywhere 而非 break-all：优先在正常断点折行，只在长 token 无处可断时才切开 */
-  overflow-wrap: anywhere;
-  min-width: 0;
-  color: var(--chatui-fg-primary);
-  background: var(--chatui-bg-code);
-  padding: 6px 8px;
-  border-radius: 4px;
-  max-height: 300px;
-  overflow-y: auto;
-}
-.tool-call-result {
-  padding: 8px;
+.tool-call-item + .tool-call-item {
   border-top: 1px solid var(--chatui-border);
 }
-/* 进行中：只有入口按钮，与上方 args 块共用左基线 */
-.tool-call-result.is-running { padding: 8px 0; }
+.tool-call-head {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+.tool-call-head:hover,
+.tool-call-head.expanded {
+  background: var(--chatui-bg-hover);
+}
+.tool-call-header {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--chatui-fg);
+  font: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+  text-align: left;
+}
+.tool-call-header:focus-visible,
+.tool-call-detail :focus-visible,
+.tool-call-think:focus-visible {
+  outline: 2px solid var(--chatui-border-focus);
+  outline-offset: -2px;
+}
+.tool-call-name,
+.tool-call-inline-args,
+.tool-call-result-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-call-name {
+  font-family: var(--chatui-font-family-mono);
+  font-weight: 600;
+}
+.tool-call-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 10px;
+  padding: 1px 6px;
+  background: var(--chatui-bg-code);
+  color: var(--chatui-fg-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.tool-call-status[data-status="toolRunning"] {
+  color: var(--chatui-think-fg);
+  background: var(--chatui-think-bg);
+}
+.tool-call-status[data-status="toolRunning"]::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: think-live-pulse 1.2s ease-in-out infinite;
+}
+.tool-call-status[data-status="toolPendingApproval"] {
+  color: var(--chatui-approval-toggle);
+  background: var(--chatui-approval-bg);
+}
+.tool-call-status[data-status="toolFailed"] {
+  color: var(--chatui-diff-del-fg);
+  background: var(--chatui-diff-del-bg);
+}
+.tool-call-chevron {
+  width: 6px;
+  height: 6px;
+  margin-inline: 2px;
+  border-right: 1.5px solid var(--chatui-fg-secondary);
+  border-bottom: 1.5px solid var(--chatui-fg-secondary);
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+.tool-call-head.expanded .tool-call-chevron {
+  transform: rotate(225deg);
+}
+.tool-call-inline-args,
+.tool-call-result-preview {
+  grid-column: 1 / -1;
+  color: var(--chatui-fg-secondary);
+  margin-top: 3px;
+}
+.tool-call-inline-args {
+  font-family: var(--chatui-font-family-mono);
+  font-size: 11px;
+}
+.tool-call-result-preview {
+  padding-inline-start: 7px;
+  border-inline-start: 2px solid var(--chatui-border);
+}
+.tool-call-think {
+  margin: 7px 8px 7px 0;
+}
+.tool-call-detail {
+  display: grid;
+  gap: 6px;
+  padding: 9px 10px 10px;
+  border-top: 1px solid var(--chatui-border);
+  min-width: 0;
+}
+.tool-call-detail-label {
+  font-weight: 600;
+  color: var(--chatui-fg);
+}
+.tool-call-args,
+.tool-call-output {
+  box-sizing: border-box;
+  min-width: 0;
+  border-radius: 5px;
+  background: var(--chatui-bg-code);
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.tool-call-args {
+  font: 11px/1.55 var(--chatui-font-family-mono);
+  white-space: pre-wrap;
+  max-height: min(200px, 35vh);
+}
+.tool-call-result {
+  min-width: 0;
+}
 .tool-call-result-top {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 6px;
 }
-.tool-call-result-label {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+.tool-call-result-top:empty {
+  display: none;
+}
+.tool-call-output {
+  max-height: min(360px, 50vh);
+  line-height: 1.5;
+}
+.tool-call-output :deep(.inline-image-thumb) {
+  max-width: min(100%, 240px);
+}
+.tool-call-output :deep(.md-content p) {
+  white-space: pre-wrap;
+}
+.tool-call-empty {
   color: var(--chatui-fg-secondary);
+  margin: 0;
 }
-:deep(.tool-result-content) { font-size: 12px; }
-/* Preserve whitespace so XML-like tool payloads keep indentation/newlines. */
-:deep(.tool-result-content p) { white-space: pre-wrap; }
+@media (prefers-reduced-motion: reduce) {
+  .tool-call-status[data-status="toolRunning"]::before { animation: none; }
+}
 
 /* Think toggle */
 .think-toggle {
@@ -624,16 +680,6 @@ function contentCharLen(content?: DisplayContent): number {
 .think-toggle:hover {
   background: rgba(124, 58, 237, 0.18);
 }
-.think-toggle-running {
-  font-weight: 500;
-}
-.think-live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: think-live-pulse 1.2s ease-in-out infinite;
-}
 @keyframes think-live-pulse {
   0%, 100% { opacity: 0.3; }
   50%      { opacity: 1; }
@@ -641,7 +687,7 @@ function contentCharLen(content?: DisplayContent): number {
 /* Archived (历史快照) */
 .msg-row.archived { opacity: 0.55; }
 .msg-row.archived .msg-bubble,
-.msg-row.archived .msg-tool-calls {
+.msg-row.archived .tool-call-list {
   filter: grayscale(0.6);
   border-left: 3px solid #cbd5e1;
 }
@@ -661,12 +707,12 @@ function contentCharLen(content?: DisplayContent): number {
 
 /* Command (指令型回调) — 不进入 LLM 上下文，仅作为旁路记录展示 */
 .msg-row.command .msg-bubble,
-.msg-row.command .msg-tool-calls {
+.msg-row.command .tool-call-list {
   border-left: 3px solid #818cf8;
 }
 .msg-row.command .msg-bubble.ai,
 .msg-row.command .msg-bubble.tool,
-.msg-row.command .msg-tool-calls {
+.msg-row.command .tool-call-list {
   background: rgba(99, 102, 241, 0.06);
 }
 .msg-kind-tag {
@@ -686,12 +732,12 @@ function contentCharLen(content?: DisplayContent): number {
 
 /* Exception (异常记录) — 标红警示 */
 .msg-row.exception .msg-bubble,
-.msg-row.exception .msg-tool-calls {
+.msg-row.exception .tool-call-list {
   border-left: 3px solid #f87171;
 }
 .msg-row.exception .msg-bubble.ai,
 .msg-row.exception .msg-bubble.tool,
-.msg-row.exception .msg-tool-calls {
+.msg-row.exception .tool-call-list {
   background: rgba(239, 68, 68, 0.06);
 }
 .msg-kind-exception {

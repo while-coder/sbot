@@ -16,7 +16,7 @@ import type { MessageContext } from "../Middleware/types";
 import { getBuiltInCommands } from "./BuiltInCommands";
 import { database, type ChannelSessionRow } from "../Core/Database";
 import { LoggerService } from "../Core/LoggerService";
-import { getAskInfo, readPendingAsk, type AskSubmission, type PendingAsk } from "../Processing/PendingAsk";
+import { getAskInfo, loadPendingAsk, type AskSubmission, type PendingAsk } from "../Processing/PendingAsk";
 
 export interface ChannelRouteArgs extends ChannelMessageArgs {
     channelType: string;
@@ -29,6 +29,7 @@ export interface ChannelRouteArgs extends ChannelMessageArgs {
     onComplete?: (error?: any) => void;
     onSteeringRejected?: (message: string) => void;
     askSubmission?: AskSubmission;
+    receivedAt?: number;
 }
 
 type AcceptSteering = (query: MessageContent, onRejected: () => void) => boolean;
@@ -36,7 +37,8 @@ type AcceptSteering = (query: MessageContent, onRejected: () => void) => boolean
 interface SessionSteering {
     dbSessionId: number;
     accept?: AcceptSteering;
-    startup: { query: MessageContent; onRejected: () => void }[];
+    waitingForAsk?: boolean;
+    startup: { query: MessageContent; args: ChannelRouteArgs; onRejected: () => void }[];
 }
 
 const processAIHandler = createProcessAIHandler();
@@ -79,9 +81,17 @@ class SbotSession extends SessionService {
             ...args,
             registerSteering: (accept: AcceptSteering) => {
                 if (!active) return;
+                active.waitingForAsk = false;
                 active.accept = accept;
                 for (const input of active.startup.splice(0)) {
                     if (!accept(input.query, input.onRejected)) input.onRejected();
+                }
+            },
+            registerAskFollowUps: () => {
+                if (!active) return;
+                active.waitingForAsk = true;
+                for (const input of active.startup.splice(0)) {
+                    void super.onReceiveMessage(input.query, input.args);
                 }
             },
         });
@@ -93,10 +103,12 @@ class SbotSession extends SessionService {
         const active = this.activeSteering;
         if (active?.dbSessionId !== args.dbSessionId || (typeof query === 'string' && query.startsWith('/'))) {
             onRejected();
+        } else if (active.waitingForAsk) {
+            void super.onReceiveMessage(query, args);
         } else if (active.accept) {
             if (!active.accept(query, onRejected)) onRejected();
         } else {
-            active.startup.push({ query, onRejected });
+            active.startup.push({ query, args, onRejected });
         }
         return true;
     }
@@ -253,6 +265,7 @@ export class SbotSessionManager extends SessionManager {
 
     async onReceiveChannelMessage(query: MessageContent, args: ChannelRouteArgs): Promise<void> {
         if (runtimeActivity.isStopping) return;
+        args = { ...args, receivedAt: Date.now() };
         query = trimContent(query);
         if (isEmptyContent(query)) return;
 
@@ -321,7 +334,7 @@ export class SbotSessionManager extends SessionManager {
         if (!config.getSaver(saver)) return active;
         const handle = await SaverPool.getInstance().acquire(saver, threadId);
         try {
-            const ask = readPendingAsk(await handle.saver.getMessages());
+            const ask = await loadPendingAsk(handle.saver);
             if (!ask || ask.dbSessionId !== row.id) return active;
             if (ask.result && active) return active;
             this.scheduleAskTimeout(ask, this.actionRoute(row));
@@ -367,7 +380,7 @@ export class SbotSessionManager extends SessionManager {
         const threadId = resolved.threadKey;
         const handle = await SaverPool.getInstance().acquire(resolved.saver, threadId);
         try {
-            const pending = readPendingAsk(await handle.saver.getMessages());
+            const pending = await loadPendingAsk(handle.saver);
             if (pending?.id !== submission.id || pending.dbSessionId !== route.dbSessionId) return;
         } finally {
             await handle.release();

@@ -229,7 +229,7 @@ function handleEvent(evt: ChatEvent) {
       if (evt.data.steered) {
         pendingSteers.value = Math.max(0, pendingSteers.value - 1)
         streamingContent.value = ''
-      } else {
+      } else if (!pendingAsk.value) {
         taskPlanOpen.value = false
         autoOpenTaskPlan = true
       }

@@ -127,6 +127,15 @@ export interface ChatLabels {
   think?: string
   toolCalls?: string
   toolResult?: string
+  toolArgs?: string
+  toolNoArgs?: string
+  toolResultChars?: string
+  toolEmptyResult?: string
+  toolWaiting?: string
+  toolPendingApproval?: string
+  toolRunning?: string
+  toolCompleted?: string
+  toolFailed?: string
   taskPlan?: string
   taskPlanPending?: string
   taskPlanInProgress?: string
