@@ -47,6 +47,7 @@
 
     "release:sbot": "node scripts/release.js sbot",
     "release:app": "node scripts/release.js app",
+    "release:desktop": "node scripts/release.js desktop",
 
     "sync:versions": "node scripts/sync-versions.js",
     "sync:icons": "node scripts/sync-icons.js",

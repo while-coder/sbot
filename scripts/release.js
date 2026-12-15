@@ -3,8 +3,9 @@
  * 一键发版（多目标）：打印摘要 → 二次确认 → 写版本 → commit → (tag 已存在时确认清理) → 打 tag → 推送。
  *
  * 目标：
- *   app   打 app-vX.Y.Z tag，触发 "Release App" workflow
- *   sbot  打 sbot-vX.Y.Z tag，触发 "Release sbot" workflow，并把 ReleaseNote 同步进 pkg.json
+ *   app      打 app-vX.Y.Z tag，触发 "Release App" workflow
+ *   desktop  打 desktop-vX.Y.Z tag，触发 "Release Desktop" workflow
+ *   sbot     打 sbot-vX.Y.Z tag，触发 "Release sbot" workflow，并把 ReleaseNote 同步进 pkg.json
  *
  * 版本以根 package.json 的 appVersion / sbotVersion（或目标自身 package.json）为准；
  * tauri.conf.json 的 version 指向 "../package.json" 时自动跟随，无需单独写。
@@ -14,7 +15,7 @@
  *   - tag 不存在：回车确认发版，Ctrl+C 取消
  *
  * 用法：
- *   node scripts/release.js <app|sbot> [<version>|patch|minor|major]
+ *   node scripts/release.js <app|desktop|sbot> [<version>|patch|minor|major]
  */
 const { execSync } = require('child_process');
 const readline = require('readline');
@@ -24,14 +25,24 @@ const fs = require('fs');
 const TARGETS = {
   app: {
     tagPrefix: 'app-v',
+    workflow: 'Release App',
     rootField: 'appVersion',
     tauriConf: 'packages/apps/client/src-tauri/tauri.conf.json',
     pkgJson: 'packages/apps/client/package.json',
     companionPkgJsons: ['packages/apps/desktop/package.json'],
     overwriteExistingRelease: true,
   },
+  desktop: {
+    tagPrefix: 'desktop-v',
+    workflow: 'Release Desktop',
+    rootField: 'appVersion',
+    pkgJson: 'packages/apps/desktop/package.json',
+    companionPkgJsons: ['packages/apps/client/package.json'],
+    overwriteExistingRelease: true,
+  },
   sbot: {
     tagPrefix: 'sbot-v',
+    workflow: 'Release sbot',
     rootField: 'sbotVersion',
     pkgJson: 'packages/backend/sbot/package.json',
     overwriteExistingRelease: true,
@@ -41,8 +52,6 @@ const TARGETS = {
     },
   },
 };
-
-const WORKFLOW_NAMES = { app: 'Release App', sbot: 'Release sbot' };
 
 const SEMVER_RE = /^\d+\.\d+\.\d+$/;
 const BUMP_TYPES = ['patch', 'minor', 'major'];
@@ -189,8 +198,9 @@ async function main() {
   });
   const companionsChanged = companions.some((c) => c.outOfSync);
   const rootOutOfSync = Boolean(cfg.rootField) && rootPkg[cfg.rootField] !== nextVersion;
+  const pkgOutOfSync = Boolean(pkg?.version) && pkg.version !== nextVersion;
 
-  const mutate = versionChanged || notesChanged || companionsChanged || rootOutOfSync;
+  const mutate = versionChanged || notesChanged || companionsChanged || rootOutOfSync || pkgOutOfSync;
   const tag = `${cfg.tagPrefix}${nextVersion}`;
 
   // ---------- 前置检查（任何破坏性操作之前） ----------
@@ -311,7 +321,7 @@ async function main() {
         ? `chore(${target}): release v${nextVersion}`
         : notesChanged
           ? `chore(${target}): sync release notes for v${nextVersion}`
-          : `chore(${target}): sync companion versions for v${nextVersion}`;
+          : `chore(${target}): sync package versions for v${nextVersion}`;
 
       run(`git add ${filesToAdd.map((f) => `"${f}"`).join(' ')}`);
       run(`git commit -m "${commitMsg}"`);
@@ -327,7 +337,7 @@ async function main() {
     run(`git push origin "${tag}"`);
 
     console.log('');
-    console.log(`✓ 发版完成！tag ${tag} 已推送 — workflow "${WORKFLOW_NAMES[target]}" 已触发`);
+    console.log(`✓ 发版完成！tag ${tag} 已推送 — workflow "${cfg.workflow}" 已触发`);
     rl.close();
     process.exit(0);
   } catch (error) {
