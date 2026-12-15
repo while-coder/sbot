@@ -326,6 +326,20 @@ class Config {
     };
   }
 
+  private defaultAgentModelId(): string {
+    const models = this._settings.models ?? {};
+    if (!this.isModelPlaceholder(DEFAULT_MODEL_ID)) return DEFAULT_MODEL_ID;
+    return Object.keys(models).find(id => models[id].model?.trim()) ?? DEFAULT_MODEL_ID;
+  }
+
+  bindDefaultAgentModel(model = this.defaultAgentModelId()): void {
+    if (model === DEFAULT_MODEL_ID) return;
+    const agent = this._readAgentDir(DEFAULT_AGENT_ID);
+    if (agent && 'model' in agent && agent.model === DEFAULT_MODEL_ID) {
+      this.saveAgent(DEFAULT_AGENT_ID, { ...agent, model });
+    }
+  }
+
   initializeDefaults(): void {
     const settings = this._settings;
     const models = settings.models ??= {};
@@ -355,13 +369,22 @@ class Config {
       agendas[DEFAULT_AGENDA_ID] = { name: '默认事项', enabled: true };
       changed = true;
     }
+    const model = this.defaultAgentModelId();
     if (!this.agentExists(DEFAULT_AGENT_ID)) {
       this.saveAgent(DEFAULT_AGENT_ID, {
-        name: '默认智能体',
+        name: '通用助手',
+        systemPrompt: `你是 sbot 的通用助手，帮助用户解决编程问题和处理日常事务。
+
+- 用简洁、准确的中文回答，技术术语和代码保留原文。
+- 先理解用户意图，必要时追问澄清。不确定的内容如实说明。
+- 编程时先了解现有代码，定位问题根因，给出可运行、易维护的方案并验证结果。
+- 整理信息、撰写文案、规划日程和归纳总结时，重点先行，按需要使用列表或表格。`,
         type: AgentMode.Single,
-        model: DEFAULT_MODEL_ID,
+        model,
         mcp: ['builtin_command', 'builtin_exa'],
       } satisfies SingleAgentEntry);
+    } else {
+      this.bindDefaultAgentModel(model);
     }
 
     const web = this.getChannel(WEB_CHANNEL_ID);

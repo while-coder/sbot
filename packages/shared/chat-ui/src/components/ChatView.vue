@@ -151,6 +151,7 @@ const fetchThinks = computed(() => props.transport.fetchThinks?.bind(props.trans
 
 const agentOptions = computed(() => {
   if (props.builtinAgentIds.length) {
+    if (props.builtinAgentIds.length === 1 && (isDraft.value || activeSession.value?.agent === props.builtinAgentIds[0])) return []
     // 内置模式：下拉仅列内置 agent（不含「使用渠道默认值」）
     return props.builtinAgentIds.map(id => {
       const a = settings.value.agents?.[id]
@@ -846,12 +847,12 @@ async function onClearHistory() {
 
 // ── Lifecycle ──
 
-/** builtinAgentIds 模式：把 agent 不在白名单内的会话（含历史会话、'' 渠道默认）逐个持久化为白名单第一项 */
+/** 仅补齐未指定或已删除的助手，保留服务端已有会话的助手选择。 */
 async function enforceBuiltinAgents(list: SessionItem[]) {
   const allowed = props.builtinAgentIds
   if (!allowed.length) return
   const fallback = allowed[0]
-  const mismatched = list.filter(x => x.agent == null || !allowed.includes(x.agent))
+  const mismatched = list.filter(x => !x.agent || (!allowed.includes(x.agent) && !settings.value.agents?.[x.agent]))
   for (const x of mismatched) x.agent = fallback
   const results = await Promise.allSettled(
     mismatched.map(x => props.transport.updateSession(x.id, { agent: fallback })),

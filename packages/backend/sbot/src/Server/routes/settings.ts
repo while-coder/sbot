@@ -86,7 +86,7 @@ export class SettingsRoutes {
         }));
 
         const getSettings = () => ctx.settingsWithAgents();
-        settingsCrudHelper.register(app, 'models', { label: 'Model', getSettings });
+        settingsCrudHelper.register(app, 'models', { label: 'Model', getSettings, afterSave: () => config.bindDefaultAgentModel() });
         settingsCrudHelper.register(app, 'savers', { label: 'Saver config', getSettings });
         settingsCrudHelper.register(app, 'memoryProfiles', {
             label: 'Memory profile',

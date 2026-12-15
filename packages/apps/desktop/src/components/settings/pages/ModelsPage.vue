@@ -9,7 +9,7 @@ import { api } from '../../../lib/api'
 import { emitSettingsChanged } from '../../../lib/settingsEvents'
 import { pickVisibleConfig } from '../../../lib/configField'
 import type { ConfigField } from '../../../lib/configField'
-import { DEFAULT_AGENT_ID, setBuiltinAgentsModel } from '../../../lib/defaultAgent'
+import { setDefaultAgentModel, type DefaultAgentSettings } from '../../../lib/defaultAgent'
 import SchemaForm from '../SchemaForm.vue'
 
 interface ModelConfigForm {
@@ -54,24 +54,15 @@ async function refresh(): Promise<void> {
   loading.value = true
   try {
     const [settings, providerList] = await Promise.all([
-      api.get<{
+      api.get<DefaultAgentSettings & {
         models?: Record<string, ModelConfigForm>
-        agents?: Record<string, { model?: string }>
       }>('/api/settings'),
       api.get<ProviderDefinition[]>('/api/llm-providers'),
     ])
     models.value = settings.models ?? {}
     providers.value = providerList
-    if (!defaultModelId.value) {
-      defaultModelId.value =
-        settings.agents?.[DEFAULT_AGENT_ID]?.model
-        || Object.keys(models.value)[0]
-        || ''
-    }
-    // 所选模型被删除时回退到第一个
-    if (defaultModelId.value && !models.value[defaultModelId.value]) {
-      defaultModelId.value = Object.keys(models.value)[0] ?? ''
-    }
+    const model = settings.agents[settings.channelDefaults.agent]?.model
+    defaultModelId.value = model && models.value[model] ? model : Object.keys(models.value)[0] ?? ''
   } catch (e: any) {
     toast.show('error', e.message)
   } finally {
@@ -86,7 +77,7 @@ async function applyDefaultModel(): Promise<void> {
   if (!modelId) return
   applyingModel.value = true
   try {
-    await setBuiltinAgentsModel(modelId)
+    await setDefaultAgentModel(modelId)
     toast.show('success', '默认模型已更新')
     emitSettingsChanged()
   } catch (e: any) {
@@ -276,7 +267,7 @@ const providerOptions = computed(() =>
           :disabled="applyingModel || defaultModelOptions.length === 0"
           @change="applyDefaultModel"
         />
-        <template #hint>切换后更新所有桌面内置助手的模型</template>
+        <template #hint>通用助手使用此模型</template>
       </SFormItem>
     </SFormSection>
     <SPageContent>
