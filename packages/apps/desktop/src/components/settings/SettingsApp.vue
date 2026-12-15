@@ -6,7 +6,7 @@ import AboutPage from './pages/AboutPage.vue'
 
 type PageKey = 'general' | 'models' | 'about'
 
-const props = defineProps<{ initialPage?: PageKey }>()
+const props = defineProps<{ initialPage?: PageKey; backendReady: boolean }>()
 
 const NAV: Array<{ key: PageKey; label: string; desc: string }> = [
   { key: 'general', label: '常规', desc: '外观与基础行为' },
@@ -15,6 +15,9 @@ const NAV: Array<{ key: PageKey; label: string; desc: string }> = [
 ]
 
 const active = ref<PageKey>(props.initialPage ?? 'general')
+const visibleNav = computed(() => NAV.filter(({ key }) =>
+  props.backendReady || key === 'about',
+))
 const activeInfo = computed(() => NAV.find(n => n.key === active.value) ?? NAV[0])
 </script>
 
@@ -22,7 +25,7 @@ const activeInfo = computed(() => NAV.find(n => n.key === active.value) ?? NAV[0
   <div class="settings-app">
     <aside class="nav">
       <button
-        v-for="item in NAV"
+        v-for="item in visibleNav"
         :key="item.key"
         class="nav-item"
         :class="{ active: active === item.key }"
@@ -39,9 +42,11 @@ const activeInfo = computed(() => NAV.find(n => n.key === active.value) ?? NAV[0
         <p>{{ activeInfo.desc }}</p>
       </header>
       <div class="pages">
-        <GeneralPage v-show="active === 'general'" />
-        <ModelsPage v-show="active === 'models'" />
-        <AboutPage v-show="active === 'about'" />
+        <template v-if="backendReady">
+          <GeneralPage v-show="active === 'general'" />
+          <ModelsPage v-show="active === 'models'" />
+        </template>
+        <AboutPage v-if="active === 'about'" />
       </div>
     </main>
   </div>

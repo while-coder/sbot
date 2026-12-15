@@ -12,6 +12,11 @@ on:
       include-linux:
         type: boolean
         default: false
+    secrets:
+      DESKTOP_UPDATER_PRIVATE_KEY:
+        required: false
+      DESKTOP_UPDATER_PRIVATE_KEY_PASSWORD:
+        required: false
 
 permissions:
   contents: write
@@ -50,8 +55,10 @@ jobs:
       fail-fast: false
       # 各架构用原生 runner 构建，确保捆绑的 Node 和原生模块架构一致。
       matrix:
-        os: ${{ fromJSON(inputs.include-linux && '["windows-latest", "macos-15", "macos-15-intel", "ubuntu-22.04"]' || '["windows-latest", "macos-15", "macos-15-intel"]') }}
+        os: ${{ fromJSON((inputs.include-linux || vars.DESKTOP_UPDATER_PUBLIC_KEY != '') && '["windows-latest", "macos-15", "macos-15-intel", "ubuntu-22.04"]' || '["windows-latest", "macos-15", "macos-15-intel"]') }}
     runs-on: ${{ matrix.os }}
+    env:
+      DESKTOP_UPDATER_PUBLIC_KEY: ${{ vars.DESKTOP_UPDATER_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@v5
 
@@ -88,9 +95,24 @@ jobs:
       - name: Build desktop bundles
         env:
           APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
-        run: pnpm run build:desktop
+          TAURI_SIGNING_PRIVATE_KEY: ${{ vars.DESKTOP_UPDATER_PUBLIC_KEY != '' && secrets.DESKTOP_UPDATER_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ vars.DESKTOP_UPDATER_PUBLIC_KEY != '' && secrets.DESKTOP_UPDATER_PRIVATE_KEY_PASSWORD || '' }}
+        shell: bash
+        run: |
+          if [[ -z "$DESKTOP_UPDATER_PUBLIC_KEY" ]]; then
+            pnpm run build:desktop
+          else
+            : "${TAURI_SIGNING_PRIVATE_KEY:?Configure DESKTOP_UPDATER_PRIVATE_KEY to sign desktop updates}"
+            node -e 'console.log(JSON.stringify({
+              bundle: { createUpdaterArtifacts: true },
+              plugins: { updater: { pubkey: process.env.DESKTOP_UPDATER_PUBLIC_KEY.trim() } },
+            }))' > "$RUNNER_TEMP/desktop-updater.conf.json"
+            pnpm run build:sbot
+            pnpm --filter @sbot/desktop run build --config "$RUNNER_TEMP/desktop-updater.conf.json"
+          fi
 
       - name: Upload bundles to release
+        if: env.DESKTOP_UPDATER_PUBLIC_KEY == ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag || needs.prepare-release.outputs.tag }}
@@ -108,3 +130,113 @@ jobs:
             exit 1
           fi
           gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Upload desktop bundles and signed updates
+        if: env.DESKTOP_UPDATER_PUBLIC_KEY != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || needs.prepare-release.outputs.tag }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          dir="packages/apps/desktop/src-tauri/target/release/bundle"
+          installers=()
+          case "$RUNNER_OS/$RUNNER_ARCH" in
+            Windows/X64)
+              platform=windows-x86_64
+              packages=("$dir"/nsis/*-setup.exe)
+              suffix=-setup.exe
+              ;;
+            macOS/ARM64|macOS/X64)
+              platform=darwin-x86_64
+              if [[ "$RUNNER_ARCH" == ARM64 ]]; then platform=darwin-aarch64; fi
+              packages=("$dir"/macos/*.app.tar.gz)
+              installers=("$dir"/dmg/*.dmg)
+              suffix=.app.tar.gz
+              ;;
+            Linux/X64)
+              platform=linux-x86_64
+              packages=("$dir"/appimage/*.AppImage)
+              installers=("$dir"/deb/*.deb)
+              suffix=.AppImage
+              ;;
+            *) echo "::error::Unsupported updater target $RUNNER_OS/$RUNNER_ARCH"; exit 1 ;;
+          esac
+          if (( ${#packages[@]} != 1 )) || [[ ! -s "${packages[0]}.sig" ]]; then
+            echo "::error::Missing or ambiguous signed package for $platform"
+            exit 1
+          fi
+          version="$(node -p "require('./packages/apps/desktop/package.json').version")"
+          payload="$RUNNER_TEMP/SBot_${version}_${platform}${suffix}"
+          signature="$payload.sig"
+          mv "${packages[0]}" "$payload"
+          mv "${packages[0]}.sig" "$signature"
+          release_files=("$payload" "$signature")
+          for installer in "${installers[@]}"; do
+            name="$RUNNER_TEMP/SBot_${version}_${platform}.${installer##*.}"
+            mv "$installer" "$name"
+            release_files+=("$name")
+          done
+          gh release upload "$TAG" "${release_files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+
+          node - "$platform" "$version" "${payload##*/}" "$signature" <<'NODE' > "$RUNNER_TEMP/desktop-updater-entry.json"
+          const { readFileSync } = require('node:fs');
+          const [platform, version, assetName, signatureFile] = process.argv.slice(2);
+          const { GITHUB_REPOSITORY, TAG } = process.env;
+          const base = `https://github.com/${GITHUB_REPOSITORY}/releases/download`;
+          const url = `${base}/${encodeURIComponent(TAG)}/${encodeURIComponent(assetName)}`;
+          const signature = readFileSync(signatureFile, 'utf8').trim();
+          console.log(JSON.stringify({ version, platforms: { [platform]: { signature, url } } }));
+          NODE
+
+      - uses: actions/upload-artifact@v4
+        if: env.DESKTOP_UPDATER_PUBLIC_KEY != ''
+        with:
+          name: desktop-updater-${{ matrix.os }}
+          path: ${{ runner.temp }}/desktop-updater-entry.json
+          if-no-files-found: error
+          overwrite: true
+
+  publish-updater:
+    needs: [prepare-release, release-desktop]
+    if: ${{ !cancelled() && needs.release-desktop.result == 'success' && vars.DESKTOP_UPDATER_PUBLIC_KEY != '' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: desktop-updater-manifest
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-updater-*
+          path: entries
+
+      - name: Publish desktop update manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || needs.prepare-release.outputs.tag }}
+        shell: bash
+        run: |
+          version="$(jq -ser 'map(.version) | unique | select(length == 1) | .[0]' entries/*/*.json)"
+          platforms="$(jq -sec 'map(.platforms) | add |
+            select(has("windows-x86_64") and has("darwin-aarch64") and has("darwin-x86_64") and has("linux-x86_64"))' entries/*/*.json)"
+
+          if gh release view updater --repo "$GITHUB_REPOSITORY" > /dev/null; then
+            existing="$(gh release view updater --repo "$GITHUB_REPOSITORY" --json assets \
+              --jq '.assets[] | select(.name == "latest-desktop.json") | .name')"
+            if [[ -n "$existing" ]]; then
+              gh release download updater --repo "$GITHUB_REPOSITORY" --pattern latest-desktop.json --output current.json
+              current="$(jq -er '.version' current.json)"
+              if [[ "$current" != "$version" && "$(printf '%s\n' "$current" "$version" | sort -V | tail -n 1)" == "$current" ]]; then
+                echo "Desktop update manifest already points to $current"
+                exit 0
+              fi
+            fi
+          else
+            gh release create updater --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+              --title "Updater Manifests" --notes "Hosts desktop update manifests."
+          fi
+
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body,publishedAt |
+            jq --arg version "$version" --argjson platforms "$platforms" \
+              '{version: $version, notes: .body, pub_date: .publishedAt, platforms: $platforms}' > latest-desktop.json
+          gh release upload updater latest-desktop.json --repo "$GITHUB_REPOSITORY" --clobber

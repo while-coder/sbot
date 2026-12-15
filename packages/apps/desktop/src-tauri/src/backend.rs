@@ -92,10 +92,11 @@ pub fn start_async(app: AppHandle) {
             } else {
                 format!("已连接本机 sbot 服务（端口 {port}）")
             };
+            tauri_plugin_log::log::info!("{message}");
             update_state(&app, "ready", Some(port), backend.owned, &message, None);
         }
         Err(message) => {
-            eprintln!("[sbot-desktop] backend start failed: {message}");
+            tauri_plugin_log::log::error!("后端启动失败：{message}");
             update_state(&app, "failed", None, false, &message, None);
         }
     });

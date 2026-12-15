@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { listen } from '@tauri-apps/api/event'
 import { ChatView, ChatEventType, WebSocketTransport } from '@sbot/chat-ui'
 import type { ChatEvent, IChatTransport } from '@sbot/chat-ui'
@@ -10,6 +10,7 @@ import SettingsApp from './settings/SettingsApp.vue'
 import { backend } from '../lib/backend'
 import { api } from '../lib/api'
 import type { DefaultAgentSettings } from '../lib/defaultAgent'
+import { checkForUpdate, loadDesktopVersion, updater } from '../lib/updater'
 
 const ready = computed(() => backend.phase === 'ready' && !!backend.baseUrl)
 
@@ -67,14 +68,23 @@ const settingsPage = ref<SettingsPage>('general')
 const settingsNavigation = ref(0)
 
 function openSettings(page: SettingsPage): void {
-  settingsPage.value = page
+  settingsPage.value = !ready.value && (page === 'general' || page === 'models') ? 'about' : page
   settingsNavigation.value++
   settingsOpen.value = true
 }
 
-const unlistenOpenSettings = listen<{ page?: string | null }>('sbot://open-settings', (e) => {
-  const page = e.payload?.page
+const unlistenOpenSettings = listen<{ page?: string | null; checkUpdate?: boolean }>('sbot://open-settings', (e) => {
+  const { page, checkUpdate } = e.payload ?? {}
   openSettings(page === 'models' || page === 'about' ? page : 'general')
+  if (checkUpdate) void checkForUpdate()
+})
+
+let updateTimer: ReturnType<typeof setTimeout> | undefined
+onMounted(() => {
+  void loadDesktopVersion()
+  updateTimer = setTimeout(async () => {
+    if (updater.status === 'idle' && await checkForUpdate() && !settingsOpen.value) openSettings('about')
+  }, 1500)
 })
 
 // ── 设置变更 → 等聊天流空闲后重挂 ChatView（ChatView 仅 mount 时拉一次配置） ──
@@ -103,6 +113,7 @@ const unlistenPromise = listen('sbot://settings-changed', () => {
 })
 
 onUnmounted(() => {
+  clearTimeout(updateTimer)
   stopIdleWatch()
   void unlistenPromise.then((unlisten) => unlisten())
   void unlistenOpenSettings.then((unlisten) => unlisten())
@@ -125,17 +136,18 @@ onUnmounted(() => {
       :hide-saver-select="true"
     />
 
-    <SModal
-      v-model:show="settingsOpen"
-      title="设置"
-      width="xl"
-      draggable
-      :mask-closable="false"
-      class="settings-modal"
-    >
-      <SettingsApp v-if="settingsOpen" :key="settingsNavigation" :initial-page="settingsPage" />
-    </SModal>
   </div>
+
+  <SModal
+    v-model:show="settingsOpen"
+    title="设置"
+    width="xl"
+    draggable
+    :mask-closable="false"
+    class="settings-modal"
+  >
+    <SettingsApp v-if="settingsOpen" :key="settingsNavigation" :initial-page="settingsPage" :backend-ready="ready" />
+  </SModal>
 </template>
 
 <style scoped>

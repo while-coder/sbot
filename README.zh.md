@@ -126,6 +126,12 @@ docker compose down             # 停止并移除容器（数据保留在 ~/.sbo
 docker compose pull && docker compose up -d   # 升级到最新镜像
 ```
 
+### 桌面端
+
+从 [GitHub Releases](https://github.com/while-coder/sbot/releases) 下载桌面安装包。可在关于页直接检查更新，也可通过「帮助 → 检查更新」发起。桌面和后端日志目录可从「帮助」菜单打开。Windows 安装版、macOS 应用和 Linux AppImage 支持应用内更新。
+
+发布时，在 GitHub 仓库变量中设置 Tauri 签名公钥 `DESKTOP_UPDATER_PUBLIC_KEY`，在 Actions Secrets 中设置对应的 `DESKTOP_UPDATER_PRIVATE_KEY`。私钥设置了密码时，另设 `DESKTOP_UPDATER_PRIVATE_KEY_PASSWORD`。配置公钥后，发布流程会生成签名更新包并上传桌面更新清单。
+
 ---
 
 ## 核心特性

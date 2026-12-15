@@ -47,6 +47,7 @@ jobs:
     with:
       tag: ${{ needs.check.outputs.tag }}
       include-linux: true
+    secrets: inherit
 
   release-android:
     needs: [check, prepare-release]

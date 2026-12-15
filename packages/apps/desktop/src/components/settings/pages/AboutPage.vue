@@ -1,48 +1,56 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { SButton, SInfoRow, SInfoTable, toast } from '@qingfeng346/ui-kit'
 import { backend } from '../../../lib/backend'
 import { api } from '../../../lib/api'
+import { updater } from '../../../lib/updater'
+import AboutUpdates from '../AboutUpdates.vue'
 
 const about = ref<{ name?: string; version?: string; description?: string }>({})
 
-onMounted(async () => {
+watch(() => backend.phase, async (phase) => {
+  if (phase !== 'ready') return
   try {
     about.value = await api.get<{ name?: string; version?: string; description?: string }>('/api/about')
-  } catch (e: any) {
-    toast.show('error', e.message)
+  } catch (error) {
+    console.warn('[desktop] 获取后端版本失败', error)
   }
-})
+}, { immediate: true })
 
-function openAdmin(): void {
-  if (!backend.baseUrl) { toast.show('error', 'sbot 服务尚未就绪'); return }
-  void invoke('open_admin_ui')
-}
-
-function openLogs(): void {
-  void invoke('open_log_dir')
+async function runAction(command: string): Promise<void> {
+  try {
+    await invoke(command)
+  } catch (error) {
+    toast.show('error', String(error))
+  }
 }
 </script>
 
 <template>
   <div class="page">
     <SInfoTable>
-      <SInfoRow label="应用">{{ about.name || 'SBot' }}</SInfoRow>
+      <SInfoRow label="应用">SBot Desktop</SInfoRow>
+      <SInfoRow label="桌面版本">{{ updater.currentVersion || '—' }}</SInfoRow>
       <SInfoRow label="后端版本">{{ about.version || '-' }}</SInfoRow>
       <SInfoRow label="服务地址">{{ backend.baseUrl || '-' }}</SInfoRow>
       <SInfoRow label="后端进程">
-        {{ backend.owned ? '由桌面端启动（退出时自动回收）' : '复用本机已运行的 sbot 服务' }}
+        {{ backend.phase === 'ready'
+          ? (backend.owned ? '由桌面端启动（退出时自动回收）' : '复用本机已运行的 sbot 服务')
+          : backend.message }}
       </SInfoRow>
     </SInfoTable>
 
     <p v-if="about.description" class="desc">{{ about.description }}</p>
 
+    <AboutUpdates />
+
     <div class="actions">
-      <SButton type="outline" @click="openAdmin">打开 Admin Web UI</SButton>
-      <SButton type="outline" @click="openLogs">打开日志目录</SButton>
+      <SButton type="outline" @click="runAction('open_desktop_log_dir')">打开桌面日志目录</SButton>
+      <SButton type="outline" @click="runAction('open_log_dir')">打开后端日志目录</SButton>
+      <SButton v-if="backend.phase === 'ready'" type="outline" @click="runAction('open_admin_ui')">打开 Admin Web UI</SButton>
     </div>
-    <p class="hint">
+    <p v-if="backend.phase === 'ready'" class="hint">
       Agent 与 MCP 的高级配置可在 Admin Web UI 中管理。
     </p>
   </div>
@@ -62,6 +70,7 @@ function openLogs(): void {
 .actions {
   margin-top: 20px;
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 .hint {

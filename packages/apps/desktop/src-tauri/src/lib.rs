@@ -13,10 +13,11 @@ use tauri_plugin_opener::OpenerExt;
 
 // ── 设置：主窗口内 modal 呈现，菜单只负责广播打开事件（page 可选定位到某分类） ──
 
-fn open_settings(app: &tauri::AppHandle, page: Option<&str>) {
+fn open_settings(app: &tauri::AppHandle, page: Option<&str>, check_update: bool) {
+    show_main_window(app);
     let _ = app.emit(
         "sbot://open-settings",
-        serde_json::json!({ "page": page }),
+        serde_json::json!({ "page": page, "checkUpdate": check_update }),
     );
 }
 
@@ -41,9 +42,9 @@ fn change_zoom(win: Option<&tauri::WebviewWindow>, delta: Option<f64>) {
 
 // ── 帮助菜单动作 ──
 
-/// 菜单动作失败：stderr 记录 + 前端 Toast（Rust 无 UI，错误必须桥接给用户）
+/// 菜单动作失败时写入桌面日志，并通知前端显示 Toast。
 fn notify_error(app: &tauri::AppHandle, message: &str) {
-    eprintln!("[sbot-desktop] {message}");
+    tauri_plugin_log::log::error!("{message}");
     let _ = app.emit(
         "sbot://toast",
         serde_json::json!({ "message": message, "type": "error" }),
@@ -51,12 +52,19 @@ fn notify_error(app: &tauri::AppHandle, message: &str) {
 }
 
 fn open_log_dir_impl(app: &tauri::AppHandle) -> Result<(), String> {
-    // sbot 日志在配置目录的 logs/ 下（~/.sbot/logs，dev 为 ~/.sbot-dev/logs），
-    // 不是 Tauri 的 app_log_dir
     let dir = crate::backend::sbot_config_dir()
         .ok_or("无法定位用户主目录")?
         .join("logs");
-    let _ = std::fs::create_dir_all(&dir);
+    open_directory(app, dir)
+}
+
+fn open_desktop_log_dir_impl(app: &tauri::AppHandle) -> Result<(), String> {
+    let dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+    open_directory(app, dir)
+}
+
+fn open_directory(app: &tauri::AppHandle, dir: std::path::PathBuf) -> Result<(), String> {
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     app.opener()
         .open_path(dir.to_string_lossy(), None::<&str>)
         .map_err(|e| e.to_string())
@@ -77,6 +85,29 @@ fn open_admin_ui_impl(app: &tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn open_log_dir(app: tauri::AppHandle) -> Result<(), String> {
     open_log_dir_impl(&app)
+}
+
+#[tauri::command]
+fn open_desktop_log_dir(app: tauri::AppHandle) -> Result<(), String> {
+    open_desktop_log_dir_impl(&app)
+}
+
+#[tauri::command]
+fn desktop_update_enabled(app: tauri::AppHandle) -> bool {
+    #[cfg(target_os = "linux")]
+    if app.env().appimage.is_none() {
+        return false;
+    }
+
+    !cfg!(debug_assertions)
+        && app
+            .config()
+            .plugins
+            .0
+            .get("updater")
+            .and_then(|config| config.get("pubkey"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|key| !key.trim().is_empty())
 }
 
 #[tauri::command]
@@ -220,9 +251,11 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
     // 帮助
     let about = MenuItem::with_id(app, "menu.about", "关于 SBot", true, None::<&str>)?;
-    let logs = MenuItem::with_id(app, "menu.logs", "打开日志目录", true, None::<&str>)?;
+    let updates = MenuItem::with_id(app, "menu.updates", "检查更新…", true, None::<&str>)?;
+    let logs = MenuItem::with_id(app, "menu.logs", "打开桌面日志目录", true, None::<&str>)?;
+    let backend_logs = MenuItem::with_id(app, "menu.backend_logs", "打开后端日志目录", true, None::<&str>)?;
     let admin = MenuItem::with_id(app, "menu.admin", "打开 Admin Web UI", true, None::<&str>)?;
-    let help = Submenu::with_items(app, "帮助", true, &[&about, &logs, &admin])?;
+    let help = Submenu::with_items(app, "帮助", true, &[&about, &updates, &logs, &backend_logs, &admin])?;
 
     Menu::with_items(app, &[&file, &edit, &view, &help])
 }
@@ -232,7 +265,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 fn handle_menu_event(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
     let win = focused_window(app).or_else(|| app.get_webview_window("main"));
     match event.id().as_ref() {
-        "menu.settings" => open_settings(app, None),
+        "menu.settings" => open_settings(app, None, false),
         "menu.reload" => {
             if let Some(win) = win {
                 let _ = win.reload();
@@ -244,8 +277,14 @@ fn handle_menu_event(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
         "menu.theme" => {
             let _ = app.emit("sbot://menu", serde_json::json!({ "action": "toggle-theme" }));
         }
-        "menu.about" => open_settings(app, Some("about")),
+        "menu.about" => open_settings(app, Some("about"), false),
+        "menu.updates" => open_settings(app, Some("about"), true),
         "menu.logs" => {
+            if let Err(e) = open_desktop_log_dir_impl(app) {
+                notify_error(app, &e);
+            }
+        }
+        "menu.backend_logs" => {
             if let Err(e) = open_log_dir_impl(app) {
                 notify_error(app, &e);
             }
@@ -265,13 +304,40 @@ fn handle_menu_event(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
     }
 }
 
+fn logging_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    use tauri_plugin_log::{
+        log::LevelFilter, RotationStrategy, Target, TargetKind, TimezoneStrategy,
+    };
+
+    let level = if cfg!(debug_assertions) {
+        LevelFilter::Debug
+    } else {
+        LevelFilter::Info
+    };
+    tauri_plugin_log::Builder::new()
+        .level(level)
+        .level_for("tao", LevelFilter::Warn)
+        .level_for("reqwest", LevelFilter::Warn)
+        .targets([
+            Target::new(TargetKind::Stdout),
+            Target::new(TargetKind::LogDir { file_name: None }),
+        ])
+        .timezone_strategy(TimezoneStrategy::UseLocal)
+        .max_file_size(10_000_000)
+        .rotation_strategy(RotationStrategy::KeepSome(3))
+        .build()
+}
+
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // 二次启动：聚焦已有窗口，后端由首实例管理
             show_main_window(app);
         }))
+        .plugin(tauri_plugin_opener::init())
+        .plugin(logging_plugin())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .setup(|app| {
             app.manage(Mutex::new(backend::BackendState::starting()));
@@ -284,7 +350,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_backend_info,
             open_log_dir,
+            open_desktop_log_dir,
             open_admin_ui,
+            desktop_update_enabled,
         ])
         .on_menu_event(handle_menu_event)
         .on_window_event(|window, event| {
