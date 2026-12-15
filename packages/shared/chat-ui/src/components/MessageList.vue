@@ -20,8 +20,9 @@ function rowKindClass(m: StoredMessage) {
   }
 }
 import { fmtTs, fmtDateSep, getContentParts } from '../messageRender'
-import { inlineArgs, resultPreviewFromMessage } from '../toolCallFormat'
+import { presentToolCall, resultPreviewFromMessage, toolCountLabel } from '../toolCallFormat'
 import { resolveLabels, tpl } from '../labels'
+import BuiltInToolArgs from './BuiltInToolArgs.vue'
 import ContentParts from './_ContentParts.vue'
 import ThinkDrawer from './ThinkDrawer.vue'
 import ImageLightbox from './ImageLightbox.vue'
@@ -160,6 +161,54 @@ function isEmbeddedTool(msg: StoredMessage): boolean {
   return msg.message.role === MessageRole.Tool && !!msg.message.tool_call_id
 }
 
+const messageRows = computed(() => {
+  const rows: { msg: StoredMessage; key: string; dateSep: boolean; calls: ToolCall[] }[] = []
+  for (const [index, msg] of props.messages.entries()) {
+    const dateSep = showDateSep(index)
+    if (isEmbeddedTool(msg) && !dateSep) continue
+
+    const calls = msg.message.role === MessageRole.AI ? msg.message.tool_calls ?? [] : []
+    const previous = rows.at(-1)
+    if (calls.length && previous?.calls.length && !dateSep && !getContentParts(msg.message.content).length
+      && msg.kind === previous.msg.kind && msg.taskId === previous.msg.taskId && msg.thinkId === previous.msg.thinkId) {
+      for (const call of calls) previous.calls.push(call)
+    } else {
+      rows.push({ msg, key: messageKey(msg, index), dateSep, calls: [...calls] })
+    }
+  }
+
+  return rows.map(({ calls, ...row }) => {
+    const counts = new Map<ReturnType<typeof toolCountLabel>, number>()
+    let failed = 0
+    let awaitingApproval = false
+    let running = false
+    const tools = calls.map(call => {
+      const category = toolCountLabel(call.name)
+      counts.set(category, (counts.get(category) ?? 0) + 1)
+      const status = toolStatusLabel(call.id)
+      if (status === 'toolFailed') failed++
+      if (status === 'toolPendingApproval') awaitingApproval = true
+      if (status === 'toolRunning') running = true
+      const presentation = presentToolCall(call, L.value)
+      const result = findToolResult(call.id)?.message
+      const detailKind = presentation.detail?.kind
+      const resultDuplicatesDetail = result?.status === 'success' && (detailKind === 'plan' || detailKind === 'files')
+      const preview = result?.content !== presentation.summary && !resultDuplicatesDetail
+        ? toolResultPreviewMap.value.get(call.id)
+        : undefined
+      return { call, status, presentation, preview }
+    })
+    const activeStatus = awaitingApproval ? 'toolPendingApproval' : running ? 'toolRunning' : undefined
+    return {
+      ...row,
+      tools,
+      summary: [...counts].map(([label, count]) => tpl(L.value[label], { count })).join(' · '),
+      failed,
+      activeStatus,
+    }
+  })
+})
+
 function contentCharLen(content?: DisplayContent): number {
   if (!content) return 0
   if (typeof content === 'string') return content.length
@@ -178,8 +227,8 @@ function contentCharLen(content?: DisplayContent): number {
   <div class="chatui-messages">
     <div v-if="messages.length === 0 && !isStreaming" class="chatui-empty">{{ L.noHistory }}</div>
 
-    <template v-for="(msg, idx) in messages" :key="messageKey(msg, idx)">
-      <div v-if="showDateSep(idx)" class="chatui-date-sep">
+    <template v-for="{ msg, key, dateSep, tools, summary, failed, activeStatus } in messageRows" :key="key">
+      <div v-if="dateSep" class="chatui-date-sep">
         <span>{{ fmtDateSep(msg.createdAt, L.dateToday, L.dateYesterday) }}</span>
       </div>
 
@@ -218,9 +267,8 @@ function contentCharLen(content?: DisplayContent): number {
           </div>
 
           <!-- Tool calls -->
-          <div v-if="msg.message.tool_calls?.length" class="msg-tool-calls">
-            <div v-if="msg.message.tool_calls.length > 1 || (!msg.message.content && (isArchived(msg) || isCommand(msg) || isException(msg) || (msg.thinkId && thinksUrlPrefix)))" class="tool-call-group-label msg-role">
-              {{ tpl(L.toolCalls, { count: msg.message.tool_calls.length }) }}
+          <div v-if="tools.length" class="msg-tool-calls">
+            <div v-if="!getContentParts(msg.message.content).length && (isArchived(msg) || isCommand(msg) || isException(msg) || (msg.thinkId && thinksUrlPrefix))" class="tool-call-group-label msg-role">
               <span v-if="isArchived(msg) && !msg.message.content" class="msg-archived-tag">{{ L.archivedTag }}</span>
               <span v-if="isCommand(msg) && !msg.message.content" class="msg-kind-tag msg-kind-command">{{ L.commandTag }}</span>
               <span v-if="isException(msg) && !msg.message.content" class="msg-kind-tag msg-kind-exception">{{ L.exceptionTag }}</span>
@@ -228,8 +276,15 @@ function contentCharLen(content?: DisplayContent): number {
                 <span>▸</span><span>{{ L.think }}</span>
               </button>
             </div>
-            <div class="tool-call-list">
-              <div v-for="tc in msg.message.tool_calls" :key="tc.id" class="tool-call-item">
+            <details class="tool-call-group">
+              <summary class="tool-call-group-summary">
+                <span class="tool-call-group-icon" aria-hidden="true">≡</span>
+                <span class="tool-call-group-title">{{ summary }}</span>
+                <span v-if="activeStatus" class="tool-call-status" :data-status="activeStatus">{{ L[activeStatus] }}</span>
+                <span v-if="failed" class="tool-call-status" data-status="toolFailed">{{ tpl(L.toolFailedCount, { count: failed }) }}</span>
+                <span class="tool-call-chevron" aria-hidden="true"></span>
+              </summary>
+              <div v-for="{ call: tc, status, presentation, preview } in tools" :key="tc.id" class="tool-call-item">
                 <div class="tool-call-head" :class="{ expanded: isToolCallExpanded(tc.id) }">
                   <button
                     type="button"
@@ -237,12 +292,14 @@ function contentCharLen(content?: DisplayContent): number {
                     :aria-expanded="isToolCallExpanded(tc.id)"
                     @click="toggleToolCall(tc.id)"
                   >
-                    <span class="tool-call-name" :title="tc.name">{{ tc.name }}</span>
-                    <span class="tool-call-status" :data-status="toolStatusLabel(tc.id)">{{ L[toolStatusLabel(tc.id)] }}</span>
+                    <span class="tool-call-indicator" :data-status="status" aria-hidden="true">{{ status === 'toolCompleted' ? '✓' : status === 'toolFailed' ? '!' : '·' }}</span>
+                    <span class="tool-call-caption">
+                      <span class="tool-call-name" :class="{ 'tool-call-name-built-in': presentation.detail }" :title="tc.name">{{ presentation.title }}</span>
+                      <span v-if="!isToolCallExpanded(tc.id) && presentation.summary" class="tool-call-inline-args" :title="presentation.summary">{{ presentation.summary }}</span>
+                      <span v-if="!isToolCallExpanded(tc.id) && preview" class="tool-call-result-preview" :title="preview">{{ preview }}</span>
+                    </span>
+                    <span class="tool-call-status" :data-status="status">{{ L[status] }}</span>
                     <span class="tool-call-chevron" aria-hidden="true"></span>
-                    <span v-if="!isToolCallExpanded(tc.id) && inlineArgs(tc)" class="tool-call-inline-args" :title="inlineArgs(tc)">{{ inlineArgs(tc) }}</span>
-                    <span v-if="!isToolCallExpanded(tc.id) && toolResultPreviewMap.has(tc.id)" class="tool-call-result-preview"
-                      :title="toolResultPreviewMap.get(tc.id)">{{ toolResultPreviewMap.get(tc.id) }}</span>
                   </button>
                   <button
                     v-if="isToolRunning(tc.id) && !isToolCallExpanded(tc.id) && findToolResult(tc.id)?.thinkId && thinksUrlPrefix"
@@ -252,8 +309,12 @@ function contentCharLen(content?: DisplayContent): number {
                   >{{ L.think }}</button>
                 </div>
                 <div v-if="isToolCallExpanded(tc.id)" class="tool-call-detail">
-                  <div class="tool-call-detail-label">{{ L.toolArgs }}</div>
-                  <pre v-if="tc.args != null" class="tool-call-args" tabindex="0" :aria-label="L.toolArgs">{{ JSON.stringify(tc.args, null, 2) }}</pre>
+                  <BuiltInToolArgs v-if="presentation.detail" :detail="presentation.detail" :labels="L" />
+                  <div v-else class="tool-call-detail-label">{{ L.toolArgs }}</div>
+                  <component :is="presentation.detail ? 'details' : 'div'" v-if="tc.args != null" class="tool-call-raw">
+                    <summary v-if="presentation.detail">{{ L.toolRawArgs }}</summary>
+                    <pre class="tool-call-args" tabindex="0" :aria-label="L.toolArgs">{{ JSON.stringify(tc.args, null, 2) }}</pre>
+                  </component>
                   <p v-else class="tool-call-empty">{{ L.toolNoArgs }}</p>
                   <div v-if="findToolResult(tc.id)" class="tool-call-result">
                     <div class="tool-call-result-top">
@@ -272,9 +333,9 @@ function contentCharLen(content?: DisplayContent): number {
                     </div>
                     <template v-if="!isToolRunning(tc.id)">
                       <div v-if="getContentParts(findToolResult(tc.id)!.message.content).length" class="tool-call-output"
-                        role="group" tabindex="0" :aria-label="L.toolResult">
+                        :class="{ 'tool-call-terminal': presentation.detail?.kind === 'command' }" role="group" tabindex="0" :aria-label="L.toolResult">
                         <ContentParts :content="findToolResult(tc.id)!.message.content"
-                          text-class="md-content tool-result-content"
+                          :plain="presentation.detail?.kind === 'command'" text-class="md-content tool-result-content"
                           @open-image="openLightbox" />
                       </div>
                       <p v-else class="tool-call-empty">{{ L.toolEmptyResult }}</p>
@@ -282,7 +343,7 @@ function contentCharLen(content?: DisplayContent): number {
                   </div>
                 </div>
               </div>
-            </div>
+            </details>
           </div>
         </div>
 
@@ -479,7 +540,7 @@ function contentCharLen(content?: DisplayContent): number {
 /* Tool calls */
 .msg-tool-calls {
   box-sizing: border-box;
-  width: 90%;
+  width: 100%;
   min-width: 0;
   margin-top: 4px;
   font-size: 12px;
@@ -491,14 +552,41 @@ function contentCharLen(content?: DisplayContent): number {
   gap: 6px;
   margin: 0 0 5px 2px;
 }
-.tool-call-list {
-  background: var(--chatui-bg-surface);
-  border: 1px solid var(--chatui-border);
-  border-radius: 8px;
-  overflow: hidden;
+.tool-call-group {
+  border-bottom: 1px solid var(--chatui-border);
 }
-.tool-call-item + .tool-call-item {
-  border-top: 1px solid var(--chatui-border);
+.tool-call-group-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 8px;
+  color: var(--chatui-fg-secondary);
+  cursor: pointer;
+  list-style: none;
+}
+.tool-call-group-summary::-webkit-details-marker {
+  display: none;
+}
+.tool-call-group-summary:hover {
+  background: var(--chatui-bg-hover);
+}
+.tool-call-group-icon {
+  font-size: 16px;
+  flex: none;
+}
+.tool-call-group-title {
+  flex: 1;
+  min-width: 0;
+  padding-block: 6px;
+}
+.tool-call-item {
+  margin-inline-start: 14px;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--chatui-border);
+}
+.tool-call-item:last-child {
+  margin-bottom: 8px;
 }
 .tool-call-head {
   display: flex;
@@ -512,12 +600,12 @@ function contentCharLen(content?: DisplayContent): number {
 .tool-call-header {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: 13px minmax(0, 1fr) auto 9px;
   align-items: center;
   column-gap: 8px;
   min-width: 0;
-  min-height: 36px;
-  padding: 7px 10px;
+  min-height: 32px;
+  padding: 5px 8px;
   border: 0;
   background: transparent;
   color: var(--chatui-fg);
@@ -526,6 +614,7 @@ function contentCharLen(content?: DisplayContent): number {
   cursor: pointer;
   text-align: left;
 }
+.tool-call-group-summary:focus-visible,
 .tool-call-header:focus-visible,
 .tool-call-detail :focus-visible,
 .tool-call-think:focus-visible {
@@ -540,8 +629,26 @@ function contentCharLen(content?: DisplayContent): number {
   white-space: nowrap;
 }
 .tool-call-name {
+  flex: 0 1 auto;
+  max-width: 100%;
   font-family: var(--chatui-font-family-mono);
   font-weight: 600;
+}
+.tool-call-caption {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.tool-call-indicator {
+  color: var(--chatui-fg-secondary);
+  text-align: center;
+}
+.tool-call-indicator[data-status="toolCompleted"] {
+  color: var(--chatui-diff-add-fg);
+}
+.tool-call-indicator[data-status="toolFailed"] {
+  color: var(--chatui-diff-del-fg);
 }
 .tool-call-status {
   display: inline-flex;
@@ -575,27 +682,29 @@ function contentCharLen(content?: DisplayContent): number {
   background: var(--chatui-diff-del-bg);
 }
 .tool-call-chevron {
+  flex: none;
   width: 6px;
   height: 6px;
   margin-inline: 2px;
   border-right: 1.5px solid var(--chatui-fg-secondary);
   border-bottom: 1.5px solid var(--chatui-fg-secondary);
-  transform: rotate(45deg) translate(-1px, -1px);
+  transform: rotate(-45deg);
 }
+.tool-call-group[open] > .tool-call-group-summary .tool-call-chevron,
 .tool-call-head.expanded .tool-call-chevron {
-  transform: rotate(225deg);
+  transform: rotate(45deg);
 }
 .tool-call-inline-args,
 .tool-call-result-preview {
-  grid-column: 1 / -1;
   color: var(--chatui-fg-secondary);
-  margin-top: 3px;
+  min-width: 0;
 }
 .tool-call-inline-args {
   font-family: var(--chatui-font-family-mono);
   font-size: 11px;
 }
 .tool-call-result-preview {
+  flex: 0 2 auto;
   padding-inline-start: 7px;
   border-inline-start: 2px solid var(--chatui-border);
 }
@@ -652,6 +761,26 @@ function contentCharLen(content?: DisplayContent): number {
 .tool-call-output :deep(.md-content p) {
   white-space: pre-wrap;
 }
+.tool-call-name-built-in {
+  font-family: inherit;
+}
+.tool-call-raw {
+  min-width: 0;
+}
+.tool-call-raw > summary {
+  color: var(--chatui-fg-secondary);
+  cursor: pointer;
+}
+.tool-call-raw[open] > summary {
+  margin-bottom: 6px;
+}
+.tool-call-terminal {
+  font-family: var(--chatui-font-family-mono);
+}
+.tool-call-terminal :deep(.tool-result-content + .tool-result-content) {
+  margin-top: 6px;
+}
+
 .tool-call-empty {
   color: var(--chatui-fg-secondary);
   margin: 0;
@@ -687,7 +816,7 @@ function contentCharLen(content?: DisplayContent): number {
 /* Archived (历史快照) */
 .msg-row.archived { opacity: 0.55; }
 .msg-row.archived .msg-bubble,
-.msg-row.archived .tool-call-list {
+.msg-row.archived .tool-call-group {
   filter: grayscale(0.6);
   border-left: 3px solid #cbd5e1;
 }
@@ -707,12 +836,12 @@ function contentCharLen(content?: DisplayContent): number {
 
 /* Command (指令型回调) — 不进入 LLM 上下文，仅作为旁路记录展示 */
 .msg-row.command .msg-bubble,
-.msg-row.command .tool-call-list {
+.msg-row.command .tool-call-group {
   border-left: 3px solid #818cf8;
 }
 .msg-row.command .msg-bubble.ai,
 .msg-row.command .msg-bubble.tool,
-.msg-row.command .tool-call-list {
+.msg-row.command .tool-call-group {
   background: rgba(99, 102, 241, 0.06);
 }
 .msg-kind-tag {
@@ -732,12 +861,12 @@ function contentCharLen(content?: DisplayContent): number {
 
 /* Exception (异常记录) — 标红警示 */
 .msg-row.exception .msg-bubble,
-.msg-row.exception .tool-call-list {
+.msg-row.exception .tool-call-group {
   border-left: 3px solid #f87171;
 }
 .msg-row.exception .msg-bubble.ai,
 .msg-row.exception .msg-bubble.tool,
-.msg-row.exception .tool-call-list {
+.msg-row.exception .tool-call-group {
   background: rgba(239, 68, 68, 0.06);
 }
 .msg-kind-exception {

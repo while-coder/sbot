@@ -6,7 +6,8 @@ use std::sync::Mutex;
 
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
-    Emitter, Manager,
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Emitter, Manager, WindowEvent,
 };
 use tauri_plugin_opener::OpenerExt;
 
@@ -89,6 +90,46 @@ fn focused_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
     app.webview_windows()
         .into_values()
         .find(|w| w.is_focused().unwrap_or(false))
+}
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn setup_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let show = MenuItem::with_id(app, "tray.show", "显示主界面", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "tray.quit", "退出", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let icon = app.default_window_icon().cloned().ok_or("SBot icon is unavailable")?;
+
+    TrayIconBuilder::with_id("main")
+        .icon(icon)
+        .tooltip("SBot")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "tray.show" => show_main_window(app),
+            "tray.quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if matches!(
+                event,
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                }
+            ) {
+                show_main_window(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
 }
 
 #[cfg(debug_assertions)]
@@ -229,16 +270,14 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // 二次启动：聚焦已有窗口，后端由首实例管理
-            if let Some(win) = app.get_webview_window("main") {
-                let _ = win.show();
-                let _ = win.set_focus();
-            }
+            show_main_window(app);
         }))
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .setup(|app| {
             app.manage(Mutex::new(backend::BackendState::starting()));
             let menu = build_menu(app.handle())?;
             app.set_menu(menu)?;
+            setup_tray(app.handle())?;
             backend::start_async(app.handle().clone());
             Ok(())
         })
@@ -248,11 +287,20 @@ pub fn run() {
             open_admin_ui,
         ])
         .on_menu_event(handle_menu_event)
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|_app, event| {
-            if let tauri::RunEvent::Exit = event {
-                backend::shutdown_all();
-            }
+        .run(|_app, event| match event {
+            tauri::RunEvent::Exit => backend::shutdown_all(),
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => show_main_window(_app),
+            _ => {}
         });
 }

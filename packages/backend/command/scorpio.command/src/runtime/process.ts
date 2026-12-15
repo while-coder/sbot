@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { spawn, type ChildProcess } from 'child_process';
 import { setTimeout as sleep } from 'timers/promises';
-import { StringDecoder } from 'string_decoder';
+import { CommandOutputDecoder } from './outputDecoder';
 import { formatCommandError } from '../errors';
 import { getCommandLogger } from '../logger';
 
@@ -19,7 +19,7 @@ export interface LimitedOutputBuffer {
     chunks:   Buffer[];
     bytes:    number;
     overflow: boolean;
-    decoder:  StringDecoder;
+    decoder:  CommandOutputDecoder;
 }
 
 export interface OutputDrain {
@@ -126,7 +126,7 @@ export function writeProcessStdin(proc: ChildProcess, stdin: string | undefined,
 }
 
 export function createOutputBuffer(): LimitedOutputBuffer {
-    return { chunks: [], bytes: 0, overflow: false, decoder: new StringDecoder('utf8') };
+    return { chunks: [], bytes: 0, overflow: false, decoder: new CommandOutputDecoder() };
 }
 
 export function hasBufferedOutput(buf: LimitedOutputBuffer): boolean {
@@ -149,9 +149,9 @@ export function appendOutputBuffer(buf: LimitedOutputBuffer, chunk: Buffer): voi
 export function drainOutputBuffer(buf: LimitedOutputBuffer, final: boolean): OutputDrain {
     const overflowed = buf.overflow;
     const merged = Buffer.concat(buf.chunks, buf.bytes);
-    const text = buf.decoder.write(merged) + (final || overflowed ? buf.decoder.end() : '');
+    const text = buf.decoder.decode(merged, final, overflowed);
 
-    if (final || overflowed) buf.decoder = new StringDecoder('utf8');
+    if (final || overflowed) buf.decoder = new CommandOutputDecoder();
     buf.chunks = [];
     buf.bytes = 0;
     buf.overflow = false;

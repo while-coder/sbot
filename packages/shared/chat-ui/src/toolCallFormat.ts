@@ -1,5 +1,7 @@
 import { MessageRole } from './types'
-import type { ToolCall, StoredMessage } from './types'
+import type { ChatLabels, ToolCall, StoredMessage } from './types'
+import { tpl } from './labels'
+import { taskPlanSteps, type TaskPlanStep } from './taskPlan'
 
 function truncate(s: string, max: number): string {
   return s.length > max ? s.slice(0, max) + '…' : s
@@ -38,6 +40,98 @@ export function inlineArgs(tc: ToolCall): string {
   // 全是布尔/对象时回退到原始顺序：低信息量的摘要仍然好过没有摘要。
   const use = (picked.length ? picked : keys).slice(0, INLINE_ARGS_MAX)
   return use.map((k) => `${k}=${truncate(stringify(obj[k]), 40)}`).join('  ')
+}
+
+interface ChangedFile {
+  path: string
+  kind: string
+}
+
+export type BuiltInToolDetail =
+  | { kind: 'command'; command: string; cwd?: string }
+  | { kind: 'plan'; steps: TaskPlanStep[] }
+  | { kind: 'files'; changes: ChangedFile[] }
+  | { kind: 'agent'; agentId: string; task: string }
+
+interface ToolPresentation {
+  title: string
+  summary: string
+  detail?: BuiltInToolDetail
+}
+
+function nonemptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function isChangedFile(value: unknown): value is ChangedFile {
+  if (!value || typeof value !== 'object') return false
+  const { path, kind } = value as Partial<ChangedFile>
+  return nonemptyString(path) && nonemptyString(kind)
+}
+
+export function toolCountLabel(name: string) {
+  switch (name) {
+    case 'exec_command':
+    case 'codex_command':
+      return 'toolCommandCount'
+    case 'web_search_exa':
+    case 'codex_web_search':
+      return 'toolSearchCount'
+    default:
+      return 'toolCalls'
+  }
+}
+
+export function presentToolCall(call: ToolCall, labels: Required<ChatLabels>): ToolPresentation {
+  const args = call.args as Record<string, unknown> | null
+  switch (call.name) {
+    case 'web_search_exa':
+    case 'codex_web_search':
+      return { title: labels.toolWebSearch, summary: nonemptyString(args?.query) ? args.query : inlineArgs(call) }
+    case 'exec_command':
+    case 'codex_command': {
+      const command = call.name === 'exec_command' ? args?.cmd : args?.command
+      const cwd = call.name === 'exec_command' ? args?.workdir : args?.cwd
+      if (!nonemptyString(command)) break
+      return {
+        title: labels.toolCommand,
+        summary: command.trim().split(/\r?\n/, 1)[0],
+        detail: { kind: 'command', command, cwd: nonemptyString(cwd) ? cwd : undefined },
+      }
+    }
+    case 'update_plan': {
+      const steps = taskPlanSteps(args?.plan)
+      if (!steps) break
+      const completed = steps.filter(step => step.status === 'completed').length
+      const active = steps.find(step => step.status === 'in_progress')
+      const progress = tpl(labels.toolPlanProgress, { completed, total: steps.length })
+      return {
+        title: labels.toolPlanUpdate,
+        summary: active ? progress + ' · ' + active.step : progress,
+        detail: { kind: 'plan', steps },
+      }
+    }
+    case 'codex_file_change': {
+      const changes = args?.changes
+      if (!Array.isArray(changes) || !changes.length || !changes.every(isChangedFile)) break
+      return {
+        title: labels.toolFileChange,
+        summary: tpl(labels.toolChangedFiles, { count: changes.length }) + ' · ' + changes[0].path,
+        detail: { kind: 'files', changes },
+      }
+    }
+    case 'spawn_agent': {
+      const agentId = args?.agentId
+      const task = args?.task
+      if (!nonemptyString(agentId) || !nonemptyString(task)) break
+      return {
+        title: labels.toolAgentDispatch,
+        summary: agentId + ' · ' + task,
+        detail: { kind: 'agent', agentId, task },
+      }
+    }
+  }
+  return { title: call.name, summary: inlineArgs(call) }
 }
 
 /** Produce a short single-line preview for a tool-result message. */

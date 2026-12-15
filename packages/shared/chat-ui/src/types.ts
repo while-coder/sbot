@@ -126,6 +126,10 @@ export interface ChatLabels {
   thinking?: string
   think?: string
   toolCalls?: string
+  toolCommandCount?: string
+  toolSearchCount?: string
+  toolFailedCount?: string
+  toolWebSearch?: string
   toolResult?: string
   toolArgs?: string
   toolNoArgs?: string
@@ -136,6 +140,16 @@ export interface ChatLabels {
   toolRunning?: string
   toolCompleted?: string
   toolFailed?: string
+  toolCommand?: string
+  toolPlanUpdate?: string
+  toolPlanProgress?: string
+  toolFileChange?: string
+  toolChangedFiles?: string
+  toolFileAdded?: string
+  toolFileUpdated?: string
+  toolFileDeleted?: string
+  toolAgentDispatch?: string
+  toolRawArgs?: string
   taskPlan?: string
   taskPlanPending?: string
   taskPlanInProgress?: string

@@ -45,6 +45,13 @@ function activity(item: CodexEvent["params"]): { name: string; args: Record<stri
                     typeof item.aggregatedOutput === "string" ? item.aggregatedOutput.slice(-16_000) : "",
                 ].filter(Boolean).join("\n"),
             };
+        case "webSearch": {
+            const query = item.query || item.action?.query || item.action?.url || "";
+            const result = Array.isArray(item.results) && item.results.length
+                ? JSON.stringify(item.results, null, 2)
+                : query;
+            return { name: "codex_web_search", args: { query }, result };
+        }
         case "fileChange": {
             const changes = Array.isArray(item.changes)
                 ? item.changes.map(({ path: filePath, kind }) => ({ path: filePath, kind: kind?.type ?? kind }))
@@ -170,7 +177,8 @@ export class CodexCliService extends AgentServiceBase {
                             await publish({ role: MessageRole.Tool, tool_call_id: id, content: "", status: "running" });
                         }
                         if (event.method === "item/completed") {
-                            await finishActivity(id, info.result, item.status === "completed" ? "success" : "error");
+                            const completed = item.type === "webSearch" || item.status === "completed";
+                            await finishActivity(id, info.result, completed ? "success" : "error");
                         }
                     }
                 } else if (event.method === "turn/plan/updated" && Array.isArray(params.plan)) {

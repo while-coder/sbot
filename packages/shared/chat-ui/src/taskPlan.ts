@@ -12,6 +12,10 @@ function isTaskPlanStep(value: unknown): value is TaskPlanStep {
     && (status === 'pending' || status === 'in_progress' || status === 'completed')
 }
 
+export function taskPlanSteps(value: unknown): TaskPlanStep[] | undefined {
+  if (Array.isArray(value) && value.length && value.every(isTaskPlanStep)) return value
+}
+
 export function latestTaskPlan(messages: StoredMessage[]) {
   const results = new Map<string, string>()
   for (let index = messages.length - 1; index >= 0; index--) {
@@ -31,9 +35,8 @@ export function latestTaskPlan(messages: StoredMessage[]) {
       if (!result) continue
       try {
         const { plan } = JSON.parse(result) as { plan?: unknown }
-        if (Array.isArray(plan) && plan.length > 0 && plan.every(isTaskPlanStep)) {
-          return { callId: call.id, steps: plan }
-        }
+        const steps = taskPlanSteps(plan)
+        if (steps) return { callId: call.id, steps }
       } catch {
         // Ignore malformed tool results in the conversation history.
       }

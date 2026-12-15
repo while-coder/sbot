@@ -51,6 +51,8 @@ createInterface({ input: process.stdin }).on("line", line => {
             }
             if (input === "steer") break;
             emit("turn/plan/updated", { plan: [{ step: "Verify", status: "inProgress" }] });
+            emit("item/started", { item: { id: "search", type: "webSearch", query: "sample search", action: null, results: null } });
+            emit("item/completed", { item: { id: "search", type: "webSearch", query: "sample search", action: null, results: null } });
             emit("item/started", { item: { id: "cmd", type: "commandExecution", command: "echo test", cwd: process.cwd() } });
             send({
                 id: "permission", method: "item/commandExecution/requestApproval",
@@ -119,6 +121,9 @@ test("Codex remembers its thread, publishes activity and asks for one-time appro
     assert.ok(history.some(message => message.content === "Exit code: 0\naccept"));
     assert.ok(history.some(message => message.content === "Exit code: 0\ndecline"));
     assert.ok(history.some(message => message.tool_calls?.[0].name === "update_plan"));
+    const search = history.flatMap(message => message.tool_calls ?? []).find(call => call.name === "codex_web_search");
+    assert.deepEqual(search?.args, { query: "sample search" });
+    assert.ok(history.some(message => message.tool_call_id === search?.id && message.status === "success" && message.content === "sample search"));
     await saver.clearMessages();
     const reset = await service().stream("after clear", {});
     assert.notEqual(reset.at(-1)?.content, reply);

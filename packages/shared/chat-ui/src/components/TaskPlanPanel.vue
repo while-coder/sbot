@@ -4,7 +4,7 @@ import { resolveLabels } from '../labels'
 import type { ChatLabels } from '../types'
 import type { TaskPlanStep } from '../taskPlan'
 
-const props = defineProps<{ steps: TaskPlanStep[]; labels?: ChatLabels }>()
+const props = defineProps<{ steps: TaskPlanStep[]; labels?: ChatLabels; inline?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 
 const L = computed(() => resolveLabels(props.labels))
@@ -17,13 +17,13 @@ const completed = computed(() => props.steps.filter(step => step.status === 'com
 </script>
 
 <template>
-  <aside class="chatui-task-plan" :aria-label="L.taskPlan">
-    <div class="plan-header">
+  <aside class="chatui-task-plan" :class="{ 'plan-inline': inline }" :aria-label="L.taskPlan">
+    <div v-if="!inline" class="plan-header">
       <h2>{{ L.taskPlan }}</h2>
       <span class="plan-count" role="status">{{ completed }}/{{ steps.length }}</span>
       <button type="button" class="plan-close" :aria-label="L.close" :title="L.close" @click="emit('close')">×</button>
     </div>
-    <ol class="plan-steps">
+    <ol class="plan-steps" :tabindex="inline ? 0 : undefined">
       <li v-for="(item, index) in steps" :key="index" class="plan-step" :class="item.status">
         <span class="plan-marker" role="img" :aria-label="statusLabels[item.status]" :title="statusLabels[item.status]">
           <svg v-if="item.status === 'completed'" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -84,6 +84,14 @@ const completed = computed(() => props.steps.filter(step => step.status === 'com
   overflow-y: auto;
   list-style: none;
 }
+.plan-inline {
+  border-radius: 5px;
+  background: var(--chatui-bg-code);
+}
+.plan-inline .plan-steps {
+  max-height: min(280px, 45vh);
+}
+
 .plan-step {
   display: grid;
   grid-template-columns: 14px minmax(0, 1fr);
