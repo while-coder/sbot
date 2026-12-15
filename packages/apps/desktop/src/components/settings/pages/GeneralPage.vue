@@ -148,16 +148,6 @@ const themeModeValue = computed<ThemeMode>({
       </SFormItem>
     </SFormSection>
 
-    <SFormSection title="消息与上下文">
-      <SFormItem label="图片最大尺寸 (px)">
-        <SInput v-model:value.number="form.maxImageSize" type="number" placeholder="不设置则不压缩" class="narrow" />
-      </SFormItem>
-      <SFormItem label="上下文文件名">
-        <STagInput v-model:value="form.contextFileNames" placeholder="回车添加，如 SBOT.md" />
-        <template #hint>工作目录上下文文件按优先级排列，留空使用默认</template>
-      </SFormItem>
-    </SFormSection>
-
     <SFormSection title="工具审批">
       <SFormItem label="自动审批全部工具">
         <SSwitch v-model:value="form.autoApproveAllTools" />

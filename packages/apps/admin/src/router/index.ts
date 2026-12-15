@@ -18,7 +18,6 @@ const routes: RouteRecordRaw[] = [
       { path: 'agenda-profiles', name: 'agenda-profiles', alias: '/agenda-profiles', component: () => import('@/views/automation/AgendaProfilesView.vue') },
       { path: 'mcp', name: 'mcp', alias: '/mcp', component: () => import('@/views/runtime/McpView.vue') },
       { path: 'skills', name: 'skills', alias: '/skills', component: () => import('@/views/runtime/SkillsView.vue') },
-      { path: 'prompts', name: 'prompts', alias: '/prompts', component: () => import('@/views/runtime/PromptsView.vue') },
       { path: 'explorer', name: 'explorer', alias: '/explorer', component: () => import('@/views/admin/ExplorerView.vue') },
       { path: 'logs', name: 'logs', alias: '/logs', component: () => import('@/views/admin/LogsView.vue') },
       { path: 'token-usage', name: 'token-usage', alias: '/token-usage', component: () => import('@/views/admin/TokenUsageView.vue') },

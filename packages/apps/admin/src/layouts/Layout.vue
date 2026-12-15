@@ -123,7 +123,6 @@ const menuGroups = [
     items: [
       { label: 'nav.mcp', key: 'mcp', icon: 'M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4' },
       { label: 'nav.skills', key: 'skills', icon: 'm12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2Z' },
-      { label: 'nav.prompts', key: 'prompts', icon: 'M4 5h16v14H4zM8 9l3 3-3 3m5 0h3' },
     ],
   },
   {

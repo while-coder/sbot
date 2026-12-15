@@ -8,6 +8,7 @@ export default defineConfig({
   server: {
     port: 1520,
     strictPort: true,
+    watch: { ignored: ['**/src-tauri/target/**'] },
     fs: { allow: ['../..'] },
   },
   envPrefix: ['VITE_', 'TAURI_'],
