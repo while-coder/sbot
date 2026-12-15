@@ -181,24 +181,30 @@ const messageRows = computed(() => {
     const counts = new Map<ReturnType<typeof toolCountLabel>, number>()
     let failed = 0
     let awaitingApproval = false
+    let awaitingAnswer = false
     let running = false
     const tools = calls.map(call => {
       const category = toolCountLabel(call.name)
       counts.set(category, (counts.get(category) ?? 0) + 1)
-      const status = toolStatusLabel(call.id)
+      const result = findToolResult(call.id)?.message
+      const presentation = presentToolCall(call, L.value, result)
+      const detail = presentation.detail
+      const baseStatus = toolStatusLabel(call.id)
+      const status = detail?.kind === 'ask' && baseStatus === 'toolWaiting' ? 'toolAskWaiting'
+        : detail?.kind === 'ask' && detail.answered ? 'toolAskAnswered' : baseStatus
       if (status === 'toolFailed') failed++
       if (status === 'toolPendingApproval') awaitingApproval = true
+      if (status === 'toolAskWaiting') awaitingAnswer = true
       if (status === 'toolRunning') running = true
-      const presentation = presentToolCall(call, L.value)
-      const result = findToolResult(call.id)?.message
-      const detailKind = presentation.detail?.kind
-      const resultDuplicatesDetail = result?.status === 'success' && (detailKind === 'plan' || detailKind === 'files')
+      const resultDuplicatesDetail = status === 'toolAskAnswered'
+        || (result?.status === 'success' && (detail?.kind === 'plan' || detail?.kind === 'files'))
       const preview = result?.content !== presentation.summary && !resultDuplicatesDetail
         ? toolResultPreviewMap.value.get(call.id)
         : undefined
       return { call, status, presentation, preview }
     })
-    const activeStatus = awaitingApproval ? 'toolPendingApproval' : running ? 'toolRunning' : undefined
+    const activeStatus = awaitingApproval ? 'toolPendingApproval'
+      : awaitingAnswer ? 'toolAskWaiting' : running ? 'toolRunning' : undefined
     return {
       ...row,
       tools,
@@ -292,7 +298,7 @@ function contentCharLen(content?: DisplayContent): number {
                     :aria-expanded="isToolCallExpanded(tc.id)"
                     @click="toggleToolCall(tc.id)"
                   >
-                    <span class="tool-call-indicator" :data-status="status" aria-hidden="true">{{ status === 'toolCompleted' ? '✓' : status === 'toolFailed' ? '!' : '·' }}</span>
+                    <span class="tool-call-indicator" :data-status="status" aria-hidden="true">{{ status === 'toolCompleted' || status === 'toolAskAnswered' ? '✓' : status === 'toolFailed' ? '!' : '·' }}</span>
                     <span class="tool-call-caption">
                       <span class="tool-call-name" :class="{ 'tool-call-name-built-in': presentation.detail }" :title="tc.name">{{ presentation.title }}</span>
                       <span v-if="!isToolCallExpanded(tc.id) && presentation.summary" class="tool-call-inline-args" :title="presentation.summary">{{ presentation.summary }}</span>
@@ -318,7 +324,7 @@ function contentCharLen(content?: DisplayContent): number {
                   <p v-else class="tool-call-empty">{{ L.toolNoArgs }}</p>
                   <div v-if="findToolResult(tc.id)" class="tool-call-result">
                     <div class="tool-call-result-top">
-                      <template v-if="!isToolRunning(tc.id)">
+                      <template v-if="!isToolRunning(tc.id) && status !== 'toolAskAnswered'">
                         <div class="tool-call-detail-label">{{ L.toolResult }}</div>
                         <span v-if="contentCharLen(findToolResult(tc.id)!.message.content)" class="msg-char-len">
                           {{ tpl(L.toolResultChars, { count: contentCharLen(findToolResult(tc.id)!.message.content) }) }}
@@ -331,7 +337,7 @@ function contentCharLen(content?: DisplayContent): number {
                         @click="openThink(findToolResult(tc.id)!.thinkId!, findToolResult(tc.id)!.taskId, { live: isToolRunning(tc.id) })"
                       >{{ L.think }}</button>
                     </div>
-                    <template v-if="!isToolRunning(tc.id)">
+                    <template v-if="!isToolRunning(tc.id) && status !== 'toolAskAnswered'">
                       <div v-if="getContentParts(findToolResult(tc.id)!.message.content).length" class="tool-call-output"
                         :class="{ 'tool-call-terminal': presentation.detail?.kind === 'command' }" role="group" tabindex="0" :aria-label="L.toolResult">
                         <ContentParts :content="findToolResult(tc.id)!.message.content"
@@ -644,7 +650,8 @@ function contentCharLen(content?: DisplayContent): number {
   color: var(--chatui-fg-secondary);
   text-align: center;
 }
-.tool-call-indicator[data-status="toolCompleted"] {
+.tool-call-indicator[data-status="toolCompleted"],
+.tool-call-indicator[data-status="toolAskAnswered"] {
   color: var(--chatui-diff-add-fg);
 }
 .tool-call-indicator[data-status="toolFailed"] {
@@ -676,6 +683,11 @@ function contentCharLen(content?: DisplayContent): number {
 .tool-call-status[data-status="toolPendingApproval"] {
   color: var(--chatui-approval-toggle);
   background: var(--chatui-approval-bg);
+}
+.tool-call-status[data-status="toolAskWaiting"] {
+  color: var(--chatui-fg);
+  background: var(--chatui-ask-bg);
+  box-shadow: inset 0 0 0 1px var(--chatui-ask-border);
 }
 .tool-call-status[data-status="toolFailed"] {
   color: var(--chatui-diff-del-fg);

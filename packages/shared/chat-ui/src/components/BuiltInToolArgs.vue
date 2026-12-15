@@ -30,6 +30,19 @@ function changeLabel(kind: string) {
       <code>{{ change.path }}</code>
     </li>
   </ul>
+  <section v-else-if="detail.kind === 'ask'" class="builtin-ask" :aria-label="labels.toolAsk">
+    <div v-if="detail.title" class="builtin-ask-title">{{ detail.title }}</div>
+    <div v-for="(question, index) in detail.questions" :key="index" class="builtin-ask-question">
+      <div class="builtin-ask-label">{{ question.label }}</div>
+      <ul v-if="question.options?.length" class="builtin-ask-options">
+        <li v-for="(option, optionIndex) in question.options" :key="optionIndex">{{ option }}</li>
+      </ul>
+      <dl v-if="question.answer?.length" class="builtin-ask-answer">
+        <dt>{{ labels.toolAskAnswer }}</dt>
+        <dd v-for="(answer, answerIndex) in question.answer" :key="answerIndex">{{ answer }}</dd>
+      </dl>
+    </div>
+  </section>
   <template v-else>
     <div class="builtin-meta">
       <span>{{ labels.agent }}</span>
@@ -96,4 +109,44 @@ code {
   color: var(--chatui-diff-del-fg);
   background: var(--chatui-diff-del-bg);
 }
+.builtin-ask {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--chatui-ask-border);
+  border-radius: 6px;
+  background: var(--chatui-ask-bg);
+  overflow-wrap: anywhere;
+}
+.builtin-ask-title,
+.builtin-ask-label {
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+.builtin-ask-question + .builtin-ask-question {
+  padding-top: 8px;
+  border-top: 1px solid var(--chatui-ask-border);
+}
+.builtin-ask-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  list-style: none;
+  margin: 5px 0 0;
+  padding: 0;
+  color: var(--chatui-fg-secondary);
+}
+.builtin-ask-options li {
+  padding: 2px 6px;
+  border: 1px solid var(--chatui-ask-border);
+  border-radius: 4px;
+}
+.builtin-ask-answer {
+  margin: 5px 0 0;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--chatui-ask-border);
+}
+.builtin-ask-answer dt { color: var(--chatui-fg-secondary); }
+.builtin-ask-answer dd { margin: 0; white-space: pre-wrap; }
 </style>

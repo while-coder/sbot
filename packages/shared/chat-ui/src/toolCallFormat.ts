@@ -1,5 +1,5 @@
-import { MessageRole } from './types'
-import type { ChatLabels, ToolCall, StoredMessage } from './types'
+import { AskQuestionType, MessageRole } from './types'
+import type { ChatLabels, ChatMessage, ToolCall, StoredMessage } from './types'
 import { tpl } from './labels'
 import { taskPlanSteps, type TaskPlanStep } from './taskPlan'
 
@@ -47,11 +47,18 @@ interface ChangedFile {
   kind: string
 }
 
+interface AskToolQuestion {
+  label: string
+  options?: string[]
+  answer?: string[]
+}
+
 export type BuiltInToolDetail =
   | { kind: 'command'; command: string; cwd?: string }
   | { kind: 'plan'; steps: TaskPlanStep[] }
   | { kind: 'files'; changes: ChangedFile[] }
   | { kind: 'agent'; agentId: string; task: string }
+  | { kind: 'ask'; title?: string; questions: AskToolQuestion[]; answered: boolean }
 
 interface ToolPresentation {
   title: string
@@ -69,6 +76,21 @@ function isChangedFile(value: unknown): value is ChangedFile {
   return nonemptyString(path) && nonemptyString(kind)
 }
 
+function readAskAnswers(result?: ChatMessage): Map<string, string[]> {
+  const answers = new Map<string, string[]>()
+  if (result?.status === 'error' || result?.status === 'running' || typeof result?.content !== 'string') return answers
+
+  let parsed: unknown
+  try { parsed = JSON.parse(result.content) } catch { return answers }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return answers
+
+  for (const [label, value] of Object.entries(parsed)) {
+    if (nonemptyString(value)) answers.set(label, [value])
+    else if (Array.isArray(value) && value.length && value.every(nonemptyString)) answers.set(label, value)
+  }
+  return answers
+}
+
 export function toolCountLabel(name: string) {
   switch (name) {
     case 'exec_command':
@@ -77,14 +99,39 @@ export function toolCountLabel(name: string) {
     case 'web_search_exa':
     case 'codex_web_search':
       return 'toolSearchCount'
+    case '_ask':
+      return 'toolAskCount'
     default:
       return 'toolCalls'
   }
 }
 
-export function presentToolCall(call: ToolCall, labels: Required<ChatLabels>): ToolPresentation {
+export function presentToolCall(call: ToolCall, labels: Required<ChatLabels>, result?: ChatMessage): ToolPresentation {
   const args = call.args as Record<string, unknown> | null
   switch (call.name) {
+    case '_ask': {
+      const answers = readAskAnswers(result)
+      const answered = answers.size > 0
+      const questions: AskToolQuestion[] = []
+      if (Array.isArray(args?.questions)) {
+        for (const question of args.questions) {
+          if (!nonemptyString(question?.label)) continue
+          const label = question.label.trim()
+          const choices = question.type === AskQuestionType.Radio || question.type === AskQuestionType.Checkbox
+          const options = choices && Array.isArray(question.options) ? question.options.filter(nonemptyString) : undefined
+          questions.push({ label, options, answer: answers.get(label) })
+          answers.delete(label)
+        }
+      }
+      // A clarification can replace the form while the result still references the original tool call.
+      for (const [label, answer] of answers) questions.push({ label, answer })
+      const title = nonemptyString(args?.title) ? args.title.trim() : undefined
+      return {
+        title: labels.toolAsk,
+        summary: title ?? questions[0]?.label ?? '',
+        detail: questions.length ? { kind: 'ask', title, questions, answered } : undefined,
+      }
+    }
     case 'web_search_exa':
     case 'codex_web_search':
       return { title: labels.toolWebSearch, summary: nonemptyString(args?.query) ? args.query : inlineArgs(call) }

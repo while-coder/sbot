@@ -128,6 +128,11 @@ export interface ChatLabels {
   toolCalls?: string
   toolCommandCount?: string
   toolSearchCount?: string
+  toolAskCount?: string
+  toolAsk?: string
+  toolAskWaiting?: string
+  toolAskAnswered?: string
+  toolAskAnswer?: string
   toolFailedCount?: string
   toolWebSearch?: string
   toolResult?: string
