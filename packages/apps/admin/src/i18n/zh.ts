@@ -224,9 +224,6 @@ export default {
     sessions_modal_title: '使用模板 "{name}" 的会话',
   },
   settings: {
-    http_port: 'HTTP 端口',
-    http_url: 'HTTP URL',
-    port_changed: '端口已变更，修改将在重启服务后生效',
     service: '服务',
     shutdown: '停止服务',
     shutdown_hint: '停止接收新任务，等待正在执行的智能体、记忆和事项任务完成后退出。',

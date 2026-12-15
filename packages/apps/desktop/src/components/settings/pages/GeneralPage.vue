@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import {
-  SButton, SInput, SSelect, SSwitch, STagInput, SFormItem, SFormSection, toast,
+  SButton, SSelect, SSwitch, STagInput, SFormItem, SFormSection, toast,
 } from '@qingfeng346/ui-kit'
 import { api } from '../../../lib/api'
 import { emitSettingsChanged } from '../../../lib/settingsEvents'
@@ -10,7 +10,6 @@ import { themeMode } from '../../../theme/theme'
 import type { ThemeMode } from '../../../theme/theme'
 
 interface GeneralSettings {
-  httpPort?: number
   autoApproveTools?: string[]
   autoApproveAllTools?: boolean
   startupCommands?: string[]
@@ -43,7 +42,6 @@ onMounted(async () => {
   try {
     const settings = await api.get<GeneralSettings>('/api/settings')
     form.value = {
-      httpPort: settings.httpPort,
       autoApproveTools: settings.autoApproveTools ?? [],
       autoApproveAllTools: settings.autoApproveAllTools ?? false,
       startupCommands: settings.startupCommands ?? [],
@@ -161,10 +159,6 @@ const themeModeValue = computed<ThemeMode>({
     <SFormSection title="高级">
       <SFormItem label="启动命令">
         <STagInput v-model:value="form.startupCommands" placeholder="回车添加命令行，启动后依次执行" />
-      </SFormItem>
-      <SFormItem label="HTTP 端口">
-        <SInput :value="form.httpPort ?? '自动分配'" disabled class="narrow" />
-        <template #hint>桌面端端口由启动器自动管理，此处的端口仅对 CLI 运行方式生效</template>
       </SFormItem>
     </SFormSection>
 

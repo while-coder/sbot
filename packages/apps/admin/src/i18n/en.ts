@@ -224,9 +224,6 @@ export default {
     sessions_modal_title: 'Sessions using profile "{name}"',
   },
   settings: {
-    http_port: 'HTTP Port',
-    http_url: 'HTTP URL',
-    port_changed: 'Port changed. Restart the service for the change to take effect.',
     service: 'Service',
     shutdown: 'Stop Service',
     shutdown_hint: 'Stops new tasks, then exits after active agent, memory, and agenda work has completed.',

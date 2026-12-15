@@ -191,6 +191,7 @@ export function createProcessAIHandler(): ProcessAIHandler {
                 dbSessionId: String(dbSessionId),
                 extraInfo: args?.extraInfo ?? '',
                 channelPrompt: channelManager.getPlugin(channel.type)?.channelPrompt ?? '',
+                relativeAssetLinks: channelId === WEB_CHANNEL_ID,
                 workPath,
                 disableWorkspaceContext,
                 disableWorkspaceSkills,

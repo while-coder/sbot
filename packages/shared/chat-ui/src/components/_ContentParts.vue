@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, inject, type Ref } from 'vue'
 import { ContentPartType } from '../types'
 import type { DisplayContent, DisplayPart } from '../types'
-import { getContentParts, renderMd } from '../messageRender'
+import { getContentParts, renderMd, resolveAssetUrl } from '../messageRender'
 
 type RenderedDisplayPart = DisplayPart & { html?: string; text?: string }
 
@@ -20,11 +20,13 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{ openImage: [url: string] }>()
 
+const baseUrl = inject<Ref<string> | null>('chatBaseUrl', null)
 const renderedParts = computed<RenderedDisplayPart[]>(() =>
   getContentParts(props.content).map((part) => {
+    if (part.url) return { ...part, url: resolveAssetUrl(part.url, baseUrl?.value ?? '') }
     if (part.type !== ContentPartType.Text) return part
     if (props.plain) return { ...part, text: part.text ?? '' }
-    return { ...part, html: renderMd(part.text ?? '') }
+    return { ...part, html: renderMd(part.text ?? '', baseUrl?.value) }
   }),
 )
 </script>

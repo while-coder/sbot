@@ -7,6 +7,7 @@ import type {
 } from './types';
 
 export interface IChatTransport {
+  readonly baseUrl?: string
   connect(): void
   disconnect(): void
   onEvent(handler: (event: ChatEvent) => void): void

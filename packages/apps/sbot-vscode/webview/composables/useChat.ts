@@ -117,6 +117,7 @@ function readFileAsDataUrl(file: File, onProgress?: (progress: FsUploadProgress)
 }
 
 export class VsCodeTransport implements IChatTransport {
+  baseUrl = ''
   connect(): void { cmd('connect') }
   disconnect(): void { cmd('disconnect') }
   onEvent(handler: EventHandler): void { handlers.add(handler) }
@@ -174,7 +175,10 @@ export class VsCodeTransport implements IChatTransport {
 
   getRemotes(): Promise<RemoteEntry[]> { return rpc('getRemotes') }
   saveRemotes(remotes: RemoteEntry[]): Promise<void> { return rpc('saveRemotes', remotes) }
-  connectServer(baseUrl: string, local?: boolean): Promise<void> { return rpc('connectServer', baseUrl, local ?? false) }
+  async connectServer(baseUrl: string, local?: boolean): Promise<void> {
+    await rpc('connectServer', baseUrl, local ?? false)
+    this.baseUrl = baseUrl
+  }
   getLastServer(): Promise<{ url: string; local: boolean } | null> { return rpc('getLastServer') }
 }
 

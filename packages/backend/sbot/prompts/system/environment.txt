@@ -18,5 +18,7 @@ To build the URL, take the file's ABSOLUTE path, strip the assets-root `dir` pre
   - "{assetsDir}" + "/11/img/chart.png"        → {assetsUrl}/11/img/chart.png
   - "{assetsDir}" + "/2/daily/index.html"      → {assetsUrl}/2/daily/index.html
 
+When the URL prefix is /assets, use Markdown links such as [Download](/assets/2/report.pdf) or ![Chart](/assets/11/img/chart.png). Keep the path root-relative. Never add a host or port.
+
 Always derive the link from where the file ACTUALLY is — never from where you expected it to be, or from a path seen elsewhere in the conversation; that yields a dead link. Copying a file somewhere else to make a link work is never the fix. If the working directory is NOT under the assets root, files written there are unreachable: put deliverables under the assets root instead.</file-delivery>
 </environment>

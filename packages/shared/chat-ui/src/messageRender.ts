@@ -143,8 +143,13 @@ export function getContentParts(content: DisplayContent | null | undefined): Dis
   return parts
 }
 
+export function resolveAssetUrl(url: string, baseUrl: string): string {
+  if (!url.startsWith('/assets/') || !/^https?:\/\//i.test(baseUrl)) return url
+  return baseUrl.replace(/\/$/, '') + url
+}
+
 /** Concatenate all textual parts and render to sanitized HTML. */
-export function renderMd(content: DisplayContent | null | undefined): string {
+export function renderMd(content: DisplayContent | null | undefined, baseUrl = ''): string {
   if (!content) return ''
   const text = typeof content === 'string'
     ? content
@@ -153,7 +158,14 @@ export function renderMd(content: DisplayContent | null | undefined): string {
       .filter(Boolean)
       .join('\n')
   const html = markdown.parse(text) as string
-  return DOMPurify.sanitize(html)
+  if (!baseUrl || !html.includes('/assets/')) return DOMPurify.sanitize(html)
+  const body = DOMPurify.sanitize(html, { RETURN_DOM: true }) as HTMLElement
+  for (const attr of ['href', 'src']) {
+    body.querySelectorAll(`[${attr}^="/assets/"]`).forEach(el => {
+      el.setAttribute(attr, resolveAssetUrl(el.getAttribute(attr)!, baseUrl))
+    })
+  }
+  return body.innerHTML
 }
 
 /** Format a unix-seconds timestamp as `HH:mm` (today), `MM/DD HH:mm` (this year), or `YYYY/MM/DD HH:mm`. */

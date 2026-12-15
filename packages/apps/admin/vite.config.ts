@@ -15,6 +15,7 @@ export default defineConfig({
       allow: ['../..'],
     },
     proxy: {
+      '/assets/': 'http://127.0.0.1:5510',
       '/api': {
         target: 'http://127.0.0.1:5510',
         changeOrigin: true,

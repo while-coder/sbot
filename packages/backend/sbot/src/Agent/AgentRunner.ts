@@ -41,6 +41,8 @@ export interface AgentRunOptions {
     extraInfo: string;
     /** Channel 维度静态 prompt（输出介质/格式硬约束）；同一 channel type 每条消息一致，可走 system prompt 缓存 */
     channelPrompt?: string;
+    /** 内置聊天客户端在渲染时按当前连接补全资源地址。 */
+    relativeAssetLinks: boolean;
     /** Agent 文件操作根目录，不传则默认为 assets/{threadId} */
     workPath?: string;
     /** 关闭工作目录上下文文件（SBOT.md / AGENTS.md 等）的自动注入 */
@@ -81,7 +83,7 @@ export class AgentRunner {
         // = assetsUrl + '/' + 文件相对 assetsDir 的路径。这是唯一的链接推导规则：
         // 工作目录内外的产出同样适用，不再单独给工作目录一个 URL 前缀（两个前缀会让
         // Agent 拿工作目录的前缀去套工作目录外的文件，算出打不开的链接）。
-        const assetsUrl = `${config.getHttpUrl()}/assets`;
+        const assetsUrl = options.relativeAssetLinks ? '/assets' : `${config.getHttpUrl()}/assets`;
         // Agent 始终需要一个实际工作目录。没有显式 workPath 时，文件产出仍按 thread
         // 隔离在 assets/threadId；Memory 则统一绑定固定的 ~/.sbot/workspace，避免普通
         // Web 对话没有 workspace scope、所有新记忆都被迫落进 global。

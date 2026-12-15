@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, provide } from 'vue'
 import type {
   ChatLabels, SessionItem, AppSettings, CreateSessionOpts,
   StoredMessage, UsageInfo, UsageData, MessageContent, Attachment,
@@ -46,6 +46,8 @@ const props = withDefaults(defineProps<{
   builtinAgentIds: () => [],
   hideSaverSelect: false,
 })
+
+provide('chatBaseUrl', computed(() => props.transport.baseUrl ?? ''))
 
 const emit = defineEmits<{
   sessionChange: [id: string | null]
