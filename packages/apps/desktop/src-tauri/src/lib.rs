@@ -234,6 +234,7 @@ pub fn run() {
                 let _ = win.set_focus();
             }
         }))
+        .plugin(tauri_plugin_autostart::Builder::new().build())
         .setup(|app| {
             app.manage(Mutex::new(backend::BackendState::starting()));
             let menu = build_menu(app.handle())?;

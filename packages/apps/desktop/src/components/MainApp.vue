@@ -119,6 +119,7 @@ onUnmounted(() => {
       :key="settingsVersion"
       :transport="transport"
       :show-attachments="true"
+      :show-compact-settings="false"
       layout-mode="auto"
       :builtin-agent-ids="builtinAgentIds"
       :hide-saver-select="true"

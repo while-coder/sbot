@@ -25,6 +25,7 @@ const props = withDefaults(defineProps<{
   labels?: ChatLabels
   showAttachments?: boolean
   showWorkbench?: boolean
+  showCompactSettings?: boolean
   alwaysCompact?: boolean
   layoutMode?: ChatLayoutMode
   initialSessionId?: string | null
@@ -38,6 +39,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   showAttachments: true,
   showWorkbench: true,
+  showCompactSettings: true,
   alwaysCompact: false,
   layoutMode: 'auto',
   initialSessionBarWidth: 180,
@@ -121,7 +123,6 @@ const activeSession = computed<SessionItem | null>(
   () => sessions.value.find(s => s.id === activeProfileId.value) ?? null,
 )
 
-const hasSaver = computed(() => activeSession.value != null)
 const isDraft = computed(() => activeProfileId.value === null)
 const draftAgent = computed(() => {
   const agent = draftConfig.value.agent ?? ''
@@ -823,28 +824,6 @@ function onAbort() {
   streamingContent.value = ''
 }
 
-// ── Status bar actions ──
-
-async function onRefresh() {
-  await Promise.all([loadHistory(), loadUsage()])
-}
-
-async function onClearHistory() {
-  const id = activeProfileId.value
-  if (!id || !await confirm.show({
-    title: L.value.clearHistory,
-    content: L.value.confirmClearHistory,
-    error: true,
-    cancelText: L.value.cancel,
-  })) return
-  try {
-    await props.transport.clearHistory(id)
-    messages.value = []
-  } catch (e) {
-    console.error('[ChatView] clearHistory', e)
-  }
-}
-
 // ── Lifecycle ──
 
 /** 仅补齐未指定或已删除的助手，保留服务端已有会话的助手选择。 */
@@ -958,7 +937,7 @@ function saveRightPanelOpenState(open: boolean): void {
             </svg>
           </button>
           <button
-            v-if="activeProfileId"
+            v-if="activeProfileId && showCompactSettings"
             class="chatui-compact-action"
             :class="{ 'chatui-compact-action--active': settingsOpen }"
             :title="L.settings"
@@ -969,6 +948,21 @@ function saveRightPanelOpenState(open: boolean): void {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
               <path d="M9.59 3.94c.09-.54.56-.94 1.11-.94h2.6c.55 0 1.02.4 1.11.94l.21 1.28c.06.37.31.69.64.87l.22.13c.33.2.72.26 1.08.12l1.22-.46c.51-.19 1.09.01 1.37.49l1.3 2.25c.27.48.16 1.08-.26 1.43l-1 .83c-.3.24-.44.61-.43.99a7.72 7.72 0 0 1 0 .26c-.01.38.13.75.43.99l1 .83c.42.35.53.95.26 1.43l-1.3 2.25c-.28.48-.86.68-1.37.49l-1.22-.46c-.36-.13-.75-.07-1.08.12l-.22.13c-.33.18-.58.5-.64.87l-.21 1.28c-.09.54-.56.94-1.11.94h-2.6c-.55 0-1.02-.4-1.11-.94l-.21-1.28c-.06-.37-.31-.69-.64-.87l-.22-.13c-.33-.2-.72-.26-1.08-.12l-1.22.46c-.51.19-1.09-.01-1.37-.49l-1.3-2.25a1.13 1.13 0 0 1 .26-1.43l1-.83c.3-.24.44-.61.43-.99a7.72 7.72 0 0 1 0-.26c.01-.38-.13-.75-.43-.99l-1-.83a1.13 1.13 0 0 1-.26-1.43l1.3-2.25c.28-.48.86-.68 1.37-.49l1.22.46c.36.13.75.07 1.08-.12l.22-.13c.33-.18.58-.5.64-.87l.21-1.28Z"/>
               <path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>
+            </svg>
+          </button>
+          <button
+            v-else-if="activeProfileId && showWorkbench"
+            type="button"
+            class="chatui-compact-action"
+            :class="{ 'chatui-compact-action--active': showRightPanel }"
+            :title="L.rightPanelToggle"
+            :aria-label="L.rightPanelToggle"
+            :aria-expanded="showRightPanel"
+            @click="toggleRightPanel"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="3" width="12" height="10" rx="1.5"/>
+              <line x1="10" y1="3" x2="10" y2="13"/>
             </svg>
           </button>
           <button class="chatui-compact-action" :title="L.newSession" :disabled="startingSession" @click="openNewSession">
@@ -1054,7 +1048,7 @@ function saveRightPanelOpenState(open: boolean): void {
         </div>
       </Transition>
       <Transition name="chatui-drawer">
-        <div v-if="settingsOpen" class="chatui-compact-popover-backdrop" @click="settingsOpen = false">
+        <div v-if="showCompactSettings && settingsOpen" class="chatui-compact-popover-backdrop" @click="settingsOpen = false">
           <div class="chatui-compact-popover chatui-settings-popover" @click.stop>
 
             <StatusBar
@@ -1062,11 +1056,8 @@ function saveRightPanelOpenState(open: boolean): void {
               :usage="usage"
               :context-window="contextWindow"
               :labels="labels"
-              :has-saver="hasSaver"
               :archived-count="archivedCount"
               v-model:show-archived="showArchived"
-              @refresh="onRefresh"
-              @clear-history="onClearHistory"
             >
               <template #actions-prepend>
                 <slot name="status-actions" :session="activeSession" />
@@ -1124,11 +1115,8 @@ function saveRightPanelOpenState(open: boolean): void {
         :usage="usage"
         :context-window="contextWindow"
         :labels="labels"
-        :has-saver="hasSaver"
         :archived-count="archivedCount"
         v-model:show-archived="showArchived"
-        @refresh="onRefresh"
-        @clear-history="onClearHistory"
       >
         <template #actions-prepend>
           <slot name="status-actions" :session="activeSession" />
@@ -1213,7 +1201,7 @@ function saveRightPanelOpenState(open: boolean): void {
             :title="L.rightPanelToggle"
             @pointerdown="startRightPanelResize"
           />
-          <div v-if="compactMode" class="chatui-right-panel-header">
+          <div v-if="compactMode && showCompactSettings" class="chatui-right-panel-header">
             <span class="chatui-right-panel-title">{{ L.rightPanelToggle }}</span>
             <button class="chatui-right-panel-close" :title="L.close" @click="setRightPanelOpen(false, false)">×</button>
           </div>

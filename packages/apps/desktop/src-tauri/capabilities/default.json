@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "主窗口最小权限：监听后端状态事件、菜单事件与自定义命令",
   "windows": ["main"],
-  "permissions": ["core:default", "opener:default"]
+  "permissions": ["core:default", "opener:default", "autostart:default"]
 }

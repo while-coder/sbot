@@ -52,7 +52,7 @@ const props = withDefaults(defineProps<{
   root?: string
   labels?: ChatLabels
   editable?: boolean
-  /** session = singletons + shared root (ChatView). workbench = multi + per-tab root (ExplorerView). */
+  /** Session mode has three fixed tabs. Workbench mode allows multiple tabs with per-tab roots. */
   mode?: 'session' | 'workbench'
   /**
    * Opaque scope for tab-state persistence. Tabs and active selection are
@@ -68,6 +68,7 @@ const L = computed(() => resolveLabels(props.labels))
 
 const tabs = ref<ViewTab[]>([])
 const activeTabId = ref<string>('')
+const visitedSessionTabs = ref(new Set<string>())
 const addMenuOpen = ref(false)
 const containerEl = ref<HTMLElement | null>(null)
 
@@ -84,26 +85,22 @@ let nextTerminalSeq = 0
 
 interface ViewDef {
   label: () => string
-  multi: (mode: 'session' | 'workbench') => boolean
   rooted: boolean
 }
 
 const VIEW_DEFS: Record<ViewType, ViewDef> = {
-  files:    { label: () => L.value.explorerFiles, multi: m => m === 'workbench', rooted: true  },
-  git:      { label: () => L.value.explorerGit,   multi: m => m === 'workbench', rooted: true  },
-  terminal: { label: () => L.value.terminal,      multi: () => true,             rooted: false },
+  files:    { label: () => L.value.explorerFiles, rooted: true },
+  git:      { label: () => L.value.explorerGit, rooted: true },
+  terminal: { label: () => L.value.terminal, rooted: false },
 }
+
+const viewTypes = Object.keys(VIEW_DEFS) as ViewType[]
+const shownTabs = computed(() => props.mode === 'session'
+  ? tabs.value.filter(tab => visitedSessionTabs.value.has(tab.id))
+  : tabs.value)
 
 const activeTab = computed(() => tabs.value.find(t => t.id === activeTabId.value) ?? null)
 const activeRoot = computed(() => activeTab.value?.root ?? props.root)
-
-const availableTypes = computed<ViewType[]>(() => {
-  const singletons = new Set(
-    tabs.value.filter(t => !VIEW_DEFS[t.type].multi(props.mode)).map(t => t.type),
-  )
-  return (Object.keys(VIEW_DEFS) as ViewType[])
-    .filter(t => VIEW_DEFS[t].multi(props.mode) || !singletons.has(t))
-})
 
 const showRoot = computed(() => Boolean(activeTab.value && activeRoot.value && VIEW_DEFS[activeTab.value.type].rooted))
 const showRefresh = computed(() => Boolean(activeTab.value && VIEW_DEFS[activeTab.value.type].rooted))
@@ -157,7 +154,6 @@ function refresh() {
 }
 
 function addTab(type: ViewType) {
-  if (!availableTypes.value.includes(type)) return
   const id = `${type}-${++nextTabSeq}`
   const tab: ViewTab = {
     id,
@@ -176,6 +172,7 @@ function addTab(type: ViewType) {
 function selectTab(id: string) {
   if (activeTabId.value !== id) {
     activeTabId.value = id
+    if (props.mode === 'session') visitedSessionTabs.value.add(id)
     scheduleSave()
   }
 }
@@ -223,17 +220,23 @@ let suppressSave = false
 
 function applyState(state: WorkbenchTabsState) {
   suppressSave = true
-  tabs.value = state.tabs.map(t => ({
-    id: t.id,
-    type: t.type,
-    root: props.mode === 'session' ? props.root : t.root,
-    title: t.title,
-    refreshKey: 0,
-    refreshing: false,
-  }))
-  activeTabId.value = state.activeTabId && tabs.value.some(t => t.id === state.activeTabId)
-    ? state.activeTabId
-    : (tabs.value[0]?.id ?? '')
+  if (props.mode === 'session') {
+    tabs.value = viewTypes.map(type => ({ id: type, type, root: props.root }))
+    activeTabId.value = state.tabs.find(tab => tab.id === state.activeTabId)?.type ?? 'files'
+    visitedSessionTabs.value = new Set([activeTabId.value])
+  } else {
+    tabs.value = state.tabs.map(t => ({
+      id: t.id,
+      type: t.type,
+      root: t.root,
+      title: t.title,
+      refreshKey: 0,
+      refreshing: false,
+    }))
+    activeTabId.value = state.activeTabId && tabs.value.some(t => t.id === state.activeTabId)
+      ? state.activeTabId
+      : (tabs.value[0]?.id ?? '')
+  }
   nextTabSeq = state.nextTabSeq
   nextTerminalSeq = state.nextTerminalSeq
   // Allow next microtask's reactive flush to settle before re-enabling saves.
@@ -264,7 +267,7 @@ function flushSave() {
 }
 
 onMounted(() => {
-  if (props.persistKey) applyState(loadWorkbenchTabsState(props.persistKey))
+  applyState(loadWorkbenchTabsState(props.persistKey))
 })
 
 watch(() => props.persistKey, (next, prev) => {
@@ -288,8 +291,18 @@ watch(() => props.persistKey, (next, prev) => {
 
 <template>
   <div ref="containerEl" class="chatui-workbench-panel">
-    <div class="chatui-wb-tabs">
-      <div class="chatui-wb-tablist">
+    <div :class="mode === 'session' ? 'chatui-wb-session-toolbar' : 'chatui-wb-tabs'">
+      <div v-if="mode === 'session'" class="chatui-wb-session-tabs">
+        <button
+          v-for="tab in tabs"
+          :key="tab.id"
+          type="button"
+          class="chatui-wb-session-tab"
+          :aria-pressed="tab.id === activeTabId"
+          @click="selectTab(tab.id)"
+        >{{ tabLabel(tab) }}</button>
+      </div>
+      <div v-else class="chatui-wb-tablist">
         <button
           v-for="tab in tabs"
           :key="tab.id"
@@ -308,7 +321,7 @@ watch(() => props.persistKey, (next, prev) => {
           >×</span>
         </button>
       </div>
-      <div class="chatui-wb-actions">
+      <div v-if="mode === 'workbench'" class="chatui-wb-actions">
         <button
           v-if="showRefresh && activeRoot"
           type="button"
@@ -323,13 +336,12 @@ watch(() => props.persistKey, (next, prev) => {
             type="button"
             class="chatui-wb-action chatui-wb-add"
             :class="{ 'chatui-wb-action--active': addMenuOpen }"
-            :disabled="availableTypes.length === 0"
             :title="L.add"
             @click="toggleAddMenu"
           >+</button>
-          <div v-if="addMenuOpen && availableTypes.length > 0" class="chatui-wb-menu">
+          <div v-if="addMenuOpen" class="chatui-wb-menu">
             <button
-              v-for="type in availableTypes"
+              v-for="type in viewTypes"
               :key="type"
               type="button"
               class="chatui-wb-menu-item"
@@ -351,12 +363,21 @@ watch(() => props.persistKey, (next, prev) => {
       <span v-if="activeTab?.type === 'git' && activeTab?.gitBranch" class="chatui-wb-root-branch">
         {{ activeTab.gitBranch }}
       </span>
+      <button
+        v-if="mode === 'session'"
+        type="button"
+        class="chatui-wb-action chatui-wb-root-refresh"
+        :class="{ 'chatui-wb-action--spinning': activeTab?.refreshing }"
+        :disabled="activeTab?.refreshing"
+        :title="L.refresh"
+        :aria-label="L.refresh"
+        @click="refresh"
+      >↻</button>
     </div>
 
-    <div v-if="!activeTab" class="chatui-wb-empty">
+    <div v-if="mode === 'workbench' && !activeTab" class="chatui-wb-empty">
       <div class="chatui-wb-empty-text">{{ L.rightPanelToggle }}</div>
       <button
-        v-if="availableTypes.length > 0"
         type="button"
         class="chatui-wb-empty-add"
         @click="toggleAddMenu"
@@ -364,11 +385,10 @@ watch(() => props.persistKey, (next, prev) => {
     </div>
 
     <!--
-      All open tabs render simultaneously, gated by v-show. This is what keeps
-      a terminal session alive when the user briefly switches to Files/Git and
-      back; unmounting would kill the pty.
+      Session tabs mount on first visit. Keep mounted tabs alive when switching
+      so a running terminal can continue in the background.
     -->
-    <template v-for="tab in tabs" :key="tab.id">
+    <template v-for="tab in shownTabs" :key="mode === 'session' ? `${persistKey}:${tab.id}` : tab.id">
       <FileExplorer
         v-if="tab.type === 'files'"
         v-show="tab.id === activeTabId"
@@ -426,6 +446,51 @@ watch(() => props.persistKey, (next, prev) => {
 .chatui-workbench-panel > :deep(.chatui-git-explorer) {
   flex: 1 1 0;
   min-height: 0;
+}
+
+.chatui-wb-session-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border-bottom: 1px solid var(--chatui-border);
+  background: var(--chatui-bg-surface);
+  flex-shrink: 0;
+}
+.chatui-wb-session-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  max-width: 376px;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 12px;
+  background: var(--chatui-bg-hover);
+}
+.chatui-wb-session-tab {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--chatui-fg-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chatui-wb-session-tab:hover {
+  color: var(--chatui-fg);
+}
+.chatui-wb-session-tab[aria-pressed="true"] {
+  border-color: var(--chatui-border);
+  background: var(--chatui-bg);
+  color: var(--chatui-fg);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
 }
 
 /* Tab bar */
@@ -603,6 +668,10 @@ watch(() => props.persistKey, (next, prev) => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.chatui-wb-root-refresh {
+  flex-shrink: 0;
+  margin-inline-start: auto;
 }
 .chatui-wb-root-branch {
   max-width: 120px;

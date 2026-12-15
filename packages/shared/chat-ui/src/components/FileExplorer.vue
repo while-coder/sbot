@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, computed, onMounted, onBeforeUnmount } from 'vue'
-import { STreePanel, STreeRow, SIconButton, SModal, SInput, SButton, confirm } from '@qingfeng346/ui-kit'
+import { STreePanel, STreeRow, SModal, SInput, SButton, confirm, type SelectOption } from '@qingfeng346/ui-kit'
+import SCascadeMenu from '@qingfeng346/ui-kit/components/SCascadeMenu.vue'
 import type { FsUploadProgress, IChatTransport } from '../transport'
 import type { ChatLabels, FsTreeItem } from '../types'
 import type { ExplorerFilesViewState } from '../composables/useExplorerViewState'
@@ -57,6 +58,12 @@ type PlannedUpload = {
   file: File
   overwrite: boolean
 }
+type TreeMenu = {
+  item?: FsTreeItem
+  trigger: HTMLElement
+  x: number
+  y: number
+}
 
 const dirStates = ref<Map<string, DirState>>(new Map())
 const selectedPath = ref('')
@@ -76,6 +83,8 @@ const uploadState = ref<UploadState | null>(null)
 const uploadNotice = ref('')
 const uploadConflict = ref<UploadConflictState>({ visible: false, names: [], resolve: null })
 const busy = ref(false)
+const treeMenu = ref<TreeMenu | null>(null)
+const treeMenuEl = ref<InstanceType<typeof SCascadeMenu> | null>(null)
 
 const newFolderVisible = ref(false)
 const newFolderName = ref('')
@@ -117,6 +126,66 @@ const uploadConflictMessage = computed(() => {
   if (names.length === 1) return tpl(L.value.explorerUploadConflictSingle, { name: names[0] })
   return tpl(L.value.explorerUploadConflictMultiple, { count: names.length })
 })
+
+const treeMenuOptions = computed<SelectOption[]>(() => {
+  const menu = treeMenu.value
+  if (!menu) return []
+  const options: SelectOption[] = []
+  const disabled = busy.value
+  if (menu.item?.type !== 'file') {
+    options.push(
+      { key: 'newFolder', label: menu.item ? L.value.explorerNewSubfolder : L.value.explorerNewFolder, disabled },
+      { key: 'upload', label: L.value.explorerUpload, disabled },
+    )
+  }
+  if (menu.item) {
+    if (options.length) options.push({ divider: true })
+    options.push({ key: 'delete', label: L.value.explorerDelete, disabled, error: true })
+  }
+  return options
+})
+const treeMenuStyle = computed(() => ({
+  left: `${treeMenu.value?.x ?? 0}px`,
+  top: `${treeMenu.value?.y ?? 0}px`,
+}))
+
+function openTreeMenu(event: MouseEvent | KeyboardEvent, item?: FsTreeItem) {
+  if (!props.editable || !hasRoot.value || !(event.currentTarget instanceof HTMLElement)) return
+  event.preventDefault()
+  event.stopPropagation()
+  const trigger = event.currentTarget
+  const bounds = trigger.getBoundingClientRect()
+  const byMouse = event instanceof MouseEvent && (event.clientX !== 0 || event.clientY !== 0)
+  trigger.focus({ preventScroll: true })
+  treeMenu.value = {
+    item,
+    trigger,
+    x: byMouse ? event.clientX : bounds.left,
+    y: byMouse ? event.clientY : bounds.bottom,
+  }
+  const menu = treeMenu.value
+  // The shared menu measures itself before making its items focusable.
+  window.setTimeout(() => {
+    if (treeMenu.value === menu) treeMenuEl.value?.focusFirst()
+  }, 0)
+}
+
+function onTreeRowKeydown(event: KeyboardEvent, item: FsTreeItem) {
+  if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    openTreeMenu(event, item)
+  }
+}
+
+function runTreeMenuAction(option: SelectOption) {
+  const menu = treeMenu.value
+  if (!menu || !props.editable || busy.value) return
+  treeMenu.value = null
+  menu.trigger.focus({ preventScroll: true })
+  const dir = menu.item?.path ?? rootPath.value
+  if (option.key === 'newFolder') handleNewFolder(dir)
+  if (option.key === 'upload') handleUpload(dir)
+  if (option.key === 'delete' && menu.item) void handleDelete(menu.item)
+}
 
 function fmtSize(n: number): string {
   if (n < 1024) return `${n} B`
@@ -601,6 +670,7 @@ const rootLoading = computed(() => {
 })
 
 watch(() => props.root, async (providedRoot) => {
+  treeMenu.value = null
   dirStates.value = new Map()
   selectedPath.value = ''
   fileContent.value = ''
@@ -657,6 +727,7 @@ watch(() => props.refreshKey, async (val, oldVal) => {
 
 async function refresh(): Promise<void> {
   if (!hasRoot.value) return
+  treeMenu.value = null
   emit('refreshing', true)
   errMsg.value = ''
   try {
@@ -792,22 +863,6 @@ onMounted(() => {
     }"
   >
     <div class="chatui-explorer-tree-wrap" :style="treeStyle">
-      <!-- <div v-if="editable && hasRoot" class="chatui-explorer-tree-toolbar">
-        <SIconButton
-          variant="outline"
-          size="small"
-          :title="L.explorerNewFolder"
-          :disabled="busy"
-          @click="handleNewFolder(rootPath)"
-        >＋</SIconButton>
-        <SIconButton
-          variant="outline"
-          size="small"
-          :title="L.explorerUpload"
-          :disabled="busy"
-          @click="handleUpload(rootPath)"
-        >⤒</SIconButton>
-      </div> -->
       <div v-if="uploadState" class="chatui-explorer-upload">
         <div class="chatui-explorer-upload-row">
           <span class="chatui-explorer-upload-name" :title="uploadState.fileName">
@@ -823,7 +878,12 @@ onMounted(() => {
         </div>
       </div>
       <div v-else-if="uploadNotice" class="chatui-explorer-upload-notice">{{ uploadNotice }}</div>
-      <STreePanel class="chatui-explorer-tree">
+      <STreePanel
+        class="chatui-explorer-tree"
+        tabindex="-1"
+        @click="treeMenu = null"
+        @contextmenu="openTreeMenu($event)"
+      >
         <div v-if="!hasRoot" class="chatui-explorer-empty-tip">{{ L.explorerPickRootHint }}</div>
         <div v-else-if="rootLoading && rootRows.length === 0" class="chatui-explorer-empty-tip">{{ L.loading }}</div>
         <div v-else-if="rootRows.length === 0" class="chatui-explorer-empty-tip">{{ L.explorerEmptyDir }}</div>
@@ -834,6 +894,9 @@ onMounted(() => {
             :type="item.type === 'dir' ? 'dir' : 'file'"
             :level="depth"
             :selected="selectedPath === item.path"
+            :class="{ 'chatui-explorer-context-target': treeMenu?.item?.path === item.path }"
+            @contextmenu="openTreeMenu($event, item)"
+            @keydown="onTreeRowKeydown($event, item)"
             @click="item.type === 'dir' ? toggleDir(item.path) : selectFile(item)"
           >
             <template #icon>
@@ -841,35 +904,6 @@ onMounted(() => {
               <span v-else>·</span>
             </template>
             {{ item.name }}
-            <template v-if="editable" #actions>
-              <SIconButton
-                v-if="item.type === 'dir'"
-                class="s-tree-node__hover-only"
-                size="small"
-                variant="plain"
-                :title="L.explorerNewSubfolder"
-                :disabled="busy"
-                @click="handleNewFolder(item.path)"
-              >＋</SIconButton>
-              <SIconButton
-                v-if="item.type === 'dir'"
-                class="s-tree-node__hover-only"
-                size="small"
-                variant="plain"
-                :title="L.explorerUploadHere"
-                :disabled="busy"
-                @click="handleUpload(item.path)"
-              >⤒</SIconButton>
-              <SIconButton
-                class="s-tree-node__hover-only"
-                size="small"
-                variant="plain"
-                type="error"
-                :title="L.explorerDelete"
-                :disabled="busy"
-                @click="handleDelete(item)"
-              >×</SIconButton>
-            </template>
           </STreeRow>
         </template>
       </STreePanel>
@@ -883,6 +917,16 @@ onMounted(() => {
       />
     </div>
 
+    <SCascadeMenu
+      ref="treeMenuEl"
+      :show="!!editable && treeMenu !== null"
+      :label="treeMenu?.item?.name ?? rootPath"
+      :options="treeMenuOptions"
+      :root-style="treeMenuStyle"
+      @select="runTreeMenuAction"
+      @close="treeMenu = null"
+    />
+
     <div
       class="chatui-explorer-splitter"
       :class="{ 'chatui-explorer-splitter--vertical': resizeMode === 'vertical' }"
@@ -895,28 +939,33 @@ onMounted(() => {
           <span class="chatui-explorer-path">{{ selectedPath }}</span>
           <span class="chatui-explorer-meta">{{ fmtSize(fileSize) }}</span>
           <span v-if="isDirty" class="chatui-explorer-dirty" :title="L.explorerEditDirty">●</span>
-          <SIconButton
-            v-if="useHostDownload"
-            variant="outline"
-            size="small"
+          <component
+            :is="useHostDownload ? 'button' : 'a'"
+            v-if="useHostDownload || rawDownloadHref"
+            class="chatui-explorer-action chatui-explorer-action--labeled"
+            :type="useHostDownload ? 'button' : undefined"
+            :href="useHostDownload ? undefined : rawDownloadHref"
+            :target="useHostDownload ? undefined : '_blank'"
+            :rel="useHostDownload ? undefined : 'noopener'"
             :title="L.explorerDownload || 'Download'"
-            @click="onDownload"
-          >⤓</SIconButton>
-          <SIconButton
-            v-else-if="rawDownloadHref"
-            variant="outline"
-            size="small"
-            :href="rawDownloadHref"
-            target="_blank"
-            :title="L.explorerDownload || 'Download'"
-          >⤓</SIconButton>
-          <SIconButton
+            @click="useHostDownload && onDownload()"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 2v8m-3-3 3 3 3-3M3 11v3h10v-3" />
+            </svg>
+            {{ L.download }}
+          </component>
+          <button
             v-if="canEdit && !editing"
-            variant="outline"
-            size="small"
-            :title="L.explorerEdit"
+            type="button"
+            class="chatui-explorer-action chatui-explorer-action--labeled"
             @click="startEdit"
-          >✎</SIconButton>
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m10.5 3.5 2 2M3 13l1-4L11 2a1.4 1.4 0 0 1 2 0l1 1a1.4 1.4 0 0 1 0 2l-7 7-4 1Z" />
+            </svg>
+            {{ L.explorerEdit }}
+          </button>
           <button
             v-if="editing"
             class="chatui-explorer-action chatui-explorer-action--primary"
@@ -1042,14 +1091,8 @@ onMounted(() => {
   min-height: 0;
   overflow: auto;
 }
-.chatui-explorer-tree-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--chatui-border);
-  background: var(--chatui-bg-surface);
-  flex-shrink: 0;
+.chatui-explorer-context-target {
+  box-shadow: inset 0 0 0 1px var(--chatui-accent);
 }
 .chatui-explorer-file-input {
   display: none;
@@ -1192,6 +1235,14 @@ onMounted(() => {
   border-radius: 4px;
   cursor: pointer;
   transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.chatui-explorer-action--labeled {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  white-space: nowrap;
+  text-decoration: none;
 }
 .chatui-explorer-action:hover:not(:disabled) {
   background: var(--chatui-bg-hover, var(--chatui-bg-soft));
