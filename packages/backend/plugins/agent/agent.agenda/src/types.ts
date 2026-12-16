@@ -90,6 +90,7 @@ export interface AgendaUpdatePatch {
 }
 
 export interface AgendaListFilter {
+    channelSessionId?: number;
     status?: AgendaStatus | 'all';
     priority?: AgendaPriority;
     assignee?: AgendaAssignee;

@@ -47,7 +47,7 @@
       "type": "node-terminal",
       "request": "launch",
       "name": "Launch SBot Desktop Windows",
-      "preLaunchTask": "debug:sbot",
+      "preLaunchTask": "prepare:desktop",
       "command": "echo \"This launch configuration requires Windows.\"",
       "windows": {
         "command": "pnpm dev"
@@ -58,7 +58,7 @@
       "type": "node-terminal",
       "request": "launch",
       "name": "Launch SBot Desktop macOS",
-      "preLaunchTask": "debug:sbot",
+      "preLaunchTask": "prepare:desktop",
       "command": "echo \"This launch configuration requires macOS.\"",
       "osx": {
         "command": "pnpm dev"

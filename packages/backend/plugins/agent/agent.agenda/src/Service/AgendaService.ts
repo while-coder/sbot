@@ -122,6 +122,7 @@ export class AgendaService implements IAgendaService {
         const status = filter?.status ?? AgendaStatus.Pending;
         const time = (item: AgendaItem) => item.schedule.nextFireAt ?? item.dueAt ?? item.createdAt;
         return items.filter(item => (status === 'all' || item.status === status)
+            && (filter?.channelSessionId === undefined || item.schedule.channelSessionId === filter.channelSessionId)
             && (!filter?.priority || item.priority === filter.priority)
             && (!filter?.assignee || item.assignee === filter.assignee))
             .sort((a, b) => Number(b.status === AgendaStatus.Pending) - Number(a.status === AgendaStatus.Pending)

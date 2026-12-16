@@ -34,6 +34,7 @@
 
     "debug:app": "pnpm --filter @sbot/client run dev",
 
+    "prepare:desktop": "pnpm run build:admin && pnpm --filter @qingfeng346/sbot run debug:prepare",
     "debug:desktop": "pnpm run build:deps && pnpm --filter @sbot/admin run build && pnpm --filter @qingfeng346/sbot run debug && pnpm --filter @sbot/desktop run dev",
     "build:desktop": "pnpm run build:sbot && pnpm --filter @sbot/desktop run build",
 

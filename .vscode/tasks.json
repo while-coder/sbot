@@ -58,6 +58,15 @@
       "problemMatcher": "$tsc"
     },
     {
+      "label": "prepare:desktop",
+      "type": "shell",
+      "command": "pnpm run prepare:desktop",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": "$tsc"
+    },
+    {
       "label": "build:vscode-extension",
       "type": "shell",
       "command": "pnpm run build:vscode",

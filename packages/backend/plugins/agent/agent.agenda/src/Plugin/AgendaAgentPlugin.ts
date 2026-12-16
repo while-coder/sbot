@@ -1,5 +1,6 @@
 import {
     createAgentTool,
+    createErrorResult,
     MessageRole,
     type AgentPluginContext,
     type AgentTool,
@@ -8,9 +9,10 @@ import {
 } from "scorpio.ai";
 import { z } from "zod";
 import { AgendaRenderMode, formatAgendaXml } from "../format";
+import { DEFAULT_LIST_LIMIT } from "../limits";
 import type { IAgendaService } from "../Service/IAgendaService";
 import { AgendaScheduleSchema } from "../triggerSchemas";
-import { AgendaPriority, AgendaSource } from "../types";
+import { AgendaPriority, AgendaSource, AgendaStatus } from "../types";
 
 const CREATE_TOOL_NAME = "agenda_create";
 
@@ -32,7 +34,7 @@ export class AgendaAgentPlugin implements IAgentPlugin {
     constructor(private readonly service: IAgendaService) {}
 
     getTools(ctx: AgentPluginContext): AgentTool[] {
-        return [createAgentTool({
+        const createTool = createAgentTool({
             name: CREATE_TOOL_NAME,
             description: "Create a scheduled reminder or AI task for the current conversation. "
                 + "Use this when the user explicitly requests a reminder or scheduled task and the timing and content are known, "
@@ -48,7 +50,35 @@ export class AgendaAgentPlugin implements IAgentPlugin {
                 const result = created ? "Created" : "Already scheduled";
                 return `${result} agenda #${item.id}: ${item.content}\n\n${formatAgendaXml(item, AgendaRenderMode.Echo)}`;
             },
-        })];
+        });
+        const listTool = createAgentTool({
+            name: "agenda_list",
+            description: "Read scheduled reminders and AI tasks for the current conversation. "
+                + "Use it to answer questions about existing tasks, their status, or when they will run.",
+            schema: z.object({
+                status: z.enum([
+                    AgendaStatus.Pending, AgendaStatus.Done, AgendaStatus.Cancelled, AgendaStatus.Expired, "all",
+                ]).default(AgendaStatus.Pending),
+                limit: z.number().int().positive().max(DEFAULT_LIST_LIMIT).default(DEFAULT_LIST_LIMIT),
+            }),
+            func: async ({ status, limit }: { status: AgendaStatus | "all"; limit: number }) => {
+                if (ctx.channelSessionId <= 0) return createErrorResult("No current channel session.");
+                const items = await this.service.list({ channelSessionId: ctx.channelSessionId, status, limit: limit + 1 });
+                return JSON.stringify({
+                    items: items.slice(0, limit).map(({ id, content, status, schedule }) => ({
+                        id,
+                        content,
+                        status,
+                        enabled: schedule.enabled,
+                        nextFireAt: schedule.enabled && schedule.nextFireAt !== null
+                            ? new Date(schedule.nextFireAt).toISOString()
+                            : null,
+                    })),
+                    hasMore: items.length > limit,
+                });
+            },
+        });
+        return [createTool, listTool];
     }
 
     onTurnCompleted(turn: AgentTurn, ctx: AgentPluginContext): void {
