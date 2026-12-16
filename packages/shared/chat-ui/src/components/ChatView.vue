@@ -130,6 +130,19 @@ const draftAgent = computed(() => {
   return props.builtinAgentIds[0]
 })
 
+const selectedAgent = computed(() => {
+  if (isDraft.value) return draftAgent.value
+  const session = activeSession.value
+  if (!session || (!props.builtinAgentIds.length && session.agentOverride === null)) return ''
+  return session.agent
+})
+
+const selectedSaver = computed(() => {
+  if (isDraft.value) return draftConfig.value.saver || ''
+  const session = activeSession.value
+  return session && session.saverOverride !== null ? session.saver : ''
+})
+
 const thinksUrlPrefix = computed(() =>
   activeProfileId.value ? props.transport.getThinksUrlPrefix(activeProfileId.value) : null,
 )
@@ -698,7 +711,13 @@ async function onUpdateConfig(field: string, value: unknown) {
     const wireValue = value === undefined ? null : value
     await props.transport.updateSession(id, { [field]: wireValue } as Partial<SessionItem>)
     const s = sessions.value.find(s => s.id === id) as Record<string, unknown> | undefined
-    if (s) s[field] = value
+    if (!s) return
+    if (field === 'agent' || field === 'saver') {
+      s[`${field}Override`] = value || null
+      s[field] = value || settings.value.channels?.web?.[field] || ''
+    } else {
+      s[field] = value
+    }
   } catch (e) {
     console.error('[ChatView] updateConfig', e)
   }
@@ -757,6 +776,8 @@ async function onSend(content: MessageContent, attachments: Attachment[]): Promi
         createdAt: Date.now() / 1000,
         agent: options.agent || defaults?.agent || '',
         saver: options.saver || defaults?.saver || '',
+        agentOverride: options.agent || null,
+        saverOverride: options.saver || null,
         workPath: options.workPath,
         autoApproveAllTools: options.autoApproveAllTools,
         agenda: defaults?.agenda,
@@ -1172,9 +1193,9 @@ function saveRightPanelOpenState(open: boolean): void {
           :fetch-thinks="fetchThinks"
           :auto-approve="!!(isDraft ? draftConfig.autoApproveAllTools : activeSession?.autoApproveAllTools)"
           :commands="commands"
-          :agent="isDraft ? draftAgent : (activeSession?.agent || '')"
+          :agent="selectedAgent"
           :agent-options="agentOptions"
-          :saver="(isDraft ? draftConfig.saver : activeSession?.saver) || ''"
+          :saver="selectedSaver"
           :saver-options="saverOptions"
           :hide-saver-select="hideSaverSelect"
           :work-path="effectiveWorkPath"

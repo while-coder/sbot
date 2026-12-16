@@ -12,6 +12,8 @@ export interface SessionItem {
   createdAt?: number
   agent: string
   saver: string
+  agentOverride?: string | null
+  saverOverride?: string | null
   workPath?: string
   autoApproveAllTools?: boolean
   agenda?: string | null
@@ -199,6 +201,7 @@ export interface ChatLabels {
   sessionNoMatch?: string
   agent?: string
   storage?: string
+  more?: string
   workpath?: string
   workpathPlaceholder?: string
   memory?: string

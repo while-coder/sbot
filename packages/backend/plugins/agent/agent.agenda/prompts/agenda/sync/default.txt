@@ -6,6 +6,7 @@ Rules
 - Create only for a clear request to run or remind at a specific time or on an explicit recurring cadence. Resolve relative times using the supplied current time.
 - Edit only when the user explicitly changes a specific pending task. Match it by ID or unambiguous title in <existing-agenda>. Leave completed, cancelled, or expired items alone.
 - Leave pause, resume, completion, cancellation, and deletion to the user interface. Do not infer changes from a progress report, from a delivered notification, or from the assistant discussing what it might do.
+- A successful agenda_create tool result already fulfills the matching request. Do not create it again if the title or message was phrased differently. Continue processing other explicit requests in the same conversation.
 - If the assistant already made the change successfully, or the same task and schedule are already present, return no action. If the user explicitly wants an additional independent reminder, create a separate item for it.
 - Use the user's language for content and message. Keep content a short title. Write the message as the delivered text or AI instruction, without asking to create another task.
 

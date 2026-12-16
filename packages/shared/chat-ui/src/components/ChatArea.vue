@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onBeforeUnmount, useId, type CSSProperties } from 'vue'
 import type {
   StoredMessage, ContentPart, Attachment, ChatLabels,
   ToolCallEvent, ToolApprovalPayload, AskEvent, AskAnswerPayload,
   DisplayContent,
 } from '../types'
 import type { CommandInfo } from '../transport'
-import { SSelect } from '@qingfeng346/ui-kit'
+import SCascadeMenu from '@qingfeng346/ui-kit/components/SCascadeMenu.vue'
+import type { SelectOption } from '@qingfeng346/ui-kit/components/SSelect.vue'
 import { resolveLabels, tpl } from '../labels'
 import { useCompact } from '../composables/useCompact'
 import { useAttachments } from '../composables/useAttachments'
@@ -69,11 +70,62 @@ const emit = defineEmits<{
 const L = computed(() => resolveLabels(props.labels))
 const isCompact = useCompact()
 
-// 下拉选择器复用 SSelect multiple + single 的单选形态
-const agentMsOptions = computed(() => props.agentOptions.map(o => ({ value: o.value, label: o.label })))
-const saverMsOptions = computed(() => props.saverOptions.map(o => ({ value: o.value, label: o.label })))
-const agentMsValue = computed(() => (props.agent ? [props.agent] : []))
-const saverMsValue = computed(() => (props.saver ? [props.saver] : []))
+const configMenuId = useId()
+const configMenu = ref<InstanceType<typeof SCascadeMenu>>()
+const configMenuTrigger = ref<HTMLButtonElement>()
+const configMenuOpen = ref(false)
+const configMenuStyle = ref<CSSProperties>({})
+const configMenuOptions = computed<SelectOption[]>(() => {
+  const options: SelectOption[] = []
+  if (props.agentOptions.length) {
+    options.push({
+      label: L.value.agent,
+      children: props.agentOptions.map(option => ({ ...option, key: 'agent' })),
+    })
+  }
+  if (!props.hideSaverSelect && props.saverOptions.length) {
+    options.push({
+      label: L.value.storage,
+      children: props.saverOptions.map(option => ({ ...option, key: 'saver' })),
+    })
+  }
+  return options
+})
+
+function toggleConfigMenu() {
+  if (configMenuOpen.value) {
+    configMenuOpen.value = false
+    return
+  }
+  openConfigMenu()
+}
+
+function openConfigMenu() {
+  if (configMenuOpen.value) return
+  const trigger = configMenuTrigger.value
+  if (!trigger) return
+  const { left, top, bottom } = trigger.getBoundingClientRect()
+  const menuHeight = 12 + configMenuOptions.value.length * 36
+  configMenuStyle.value = { left: `${left}px`, top: `${top >= menuHeight + 12 ? top - menuHeight - 4 : bottom + 4}px` }
+  trigger.focus({ preventScroll: true })
+  configMenuOpen.value = true
+  // 菜单测量并显示后再聚焦首项。
+  requestAnimationFrame(() => {
+    if (configMenuOpen.value) configMenu.value?.focusFirst()
+  })
+}
+
+function isConfigSelected({ key, value }: SelectOption) {
+  return (key === 'agent' || key === 'saver') && props[key] === value
+}
+
+function selectConfig({ key, value }: SelectOption) {
+  configMenuOpen.value = false
+  configMenuTrigger.value?.focus({ preventScroll: true })
+  if (typeof value !== 'string') return
+  if (key === 'agent') emit('update-agent', value)
+  if (key === 'saver') emit('update-config', 'saver', value)
+}
 
 const richInputRef = ref<InstanceType<typeof RichInput>>()
 const messagesEl = ref<HTMLElement | null>(null)
@@ -291,7 +343,7 @@ defineExpose({ scrollToBottom, focusInput })
               </svg>
             </button>
             <button
-              class="chatui-approve-chip"
+              class="chatui-toolbar-chip"
               :class="{ 'chatui-approve-chip--on': autoApprove }"
               :title="autoApprove ? L.autoApproved : L.requestApproval"
               @click="emit('toggle-auto-approve', !autoApprove)"
@@ -301,21 +353,38 @@ defineExpose({ scrollToBottom, focusInput })
                 <path v-if="autoApprove" d="M5.8 8.1 7.3 9.6 10.4 6.3" />
               </svg>
               <span>{{ autoApprove ? L.autoApproved : L.requestApproval }}</span>
-              <svg class="chatui-approve-caret" width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+              <svg class="chatui-toolbar-caret" width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
                 <path d="m3 4.5 3 3 3-3" />
               </svg>
             </button>
-            <SSelect
-              v-if="agentOptions.length"
-              class="chatui-agent-select"
-              multiple
-              single
-              placement="top"
-              :value="agentMsValue"
-              :options="agentMsOptions"
-              :placeholder="L.selectPlaceholder"
-              @update:value="(v) => emit('update-agent', v[0] ?? '')"
-            />
+            <template v-if="configMenuOptions.length">
+              <button
+                ref="configMenuTrigger"
+                type="button"
+                class="chatui-toolbar-chip"
+                aria-haspopup="menu"
+                :aria-expanded="configMenuOpen"
+                :aria-controls="configMenuOpen ? configMenuId : undefined"
+                @click="toggleConfigMenu"
+                @keydown.down.prevent="openConfigMenu"
+              >
+                {{ L.more }}
+                <svg class="chatui-toolbar-caret" width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+                  <path d="m3 4.5 3 3 3-3" />
+                </svg>
+              </button>
+              <SCascadeMenu
+                :id="configMenuId"
+                ref="configMenu"
+                :show="configMenuOpen"
+                :label="L.more"
+                :root-style="configMenuStyle"
+                :options="configMenuOptions"
+                :selected="isConfigSelected"
+                @close="configMenuOpen = false"
+                @select="selectConfig"
+              />
+            </template>
           </div>
           <div class="chatui-input-toolbar-side">
             <button
@@ -344,22 +413,8 @@ defineExpose({ scrollToBottom, focusInput })
       </div>
 
       <!-- Below-card session config row -->
-      <div class="chatui-input-config" :inert="isSubmitting">
+      <div v-if="steeringPending || !workPathReadonly" class="chatui-input-config" :inert="isSubmitting">
         <span v-if="steeringPending" class="chatui-input-config-item" role="status">{{ L.steeringPending }}</span>
-        <div v-if="!hideSaverSelect" class="chatui-input-config-item">
-          <span class="chatui-input-config-label">{{ L.storage }}</span>
-          <SSelect
-            class="chatui-config-select"
-            multiple
-            single
-            compact
-            placement="top"
-            :value="saverMsValue"
-            :options="saverMsOptions"
-            :placeholder="L.selectPlaceholder"
-            @update:value="(v) => emit('update-config', 'saver', v[0] ?? '')"
-          />
-        </div>
         <div v-if="!workPathReadonly" class="chatui-input-config-item chatui-input-config-path-wrap">
           <button
             class="chatui-input-config-path"
@@ -513,7 +568,7 @@ defineExpose({ scrollToBottom, focusInput })
   background: var(--chatui-btn-danger, #ef4444);
   color: #fff;
 }
-.chatui-approve-chip {
+.chatui-toolbar-chip {
   display: inline-flex; align-items: center; gap: 5px;
   height: 30px;
   padding: 0 9px;
@@ -527,7 +582,7 @@ defineExpose({ scrollToBottom, focusInput })
   white-space: nowrap;
   transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
-.chatui-approve-chip:hover {
+.chatui-toolbar-chip:hover {
   background: var(--chatui-bg-hover);
   color: var(--chatui-fg);
 }
@@ -535,7 +590,7 @@ defineExpose({ scrollToBottom, focusInput })
   color: var(--chatui-usage-cache, #22c55e);
   border-color: var(--chatui-usage-cache, #22c55e);
 }
-.chatui-approve-caret { opacity: 0.6; }
+.chatui-toolbar-caret { opacity: 0.6; }
 .chatui-send-btn {
   display: inline-flex; align-items: center; justify-content: center;
   width: 32px; height: 32px;
@@ -549,19 +604,6 @@ defineExpose({ scrollToBottom, focusInput })
 }
 .chatui-send-btn:hover:not(:disabled) { opacity: 0.88; }
 .chatui-send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.chatui-agent-select {
-  max-width: 170px;
-  min-width: 0;
-}
-.chatui-agent-select :deep(.s-multi-select-trigger) {
-  min-height: 30px;
-  max-width: 170px;
-}
-.chatui-agent-select :deep(.s-multi-select-chip),
-.chatui-agent-select :deep(.s-multi-select-placeholder) {
-  font-size: 12px;
-  line-height: 1.4;
-}
 
 /* Below-card config row */
 .chatui-input-config {
@@ -578,21 +620,6 @@ defineExpose({ scrollToBottom, focusInput })
   min-width: 0;
   font-size: 12px;
   color: var(--chatui-fg-secondary);
-}
-.chatui-input-config-label {
-  white-space: nowrap;
-}
-.chatui-config-select {
-  min-width: 0;
-  max-width: 180px;
-}
-.chatui-config-select :deep(.s-multi-select-trigger) {
-  max-width: 180px;
-}
-.chatui-config-select :deep(.s-multi-select-chip),
-.chatui-config-select :deep(.s-multi-select-placeholder) {
-  font-size: 12px;
-  line-height: 1.4;
 }
 .chatui-input-config-path-wrap {
   display: inline-flex;

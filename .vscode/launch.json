@@ -47,8 +47,7 @@
       "type": "node-terminal",
       "request": "launch",
       "name": "Launch SBot Desktop Windows",
-      // 需要先有 sbot debug 产物（跑过 pnpm run debug:sbot），
-      // 缺失时 SplashGate 会显示错误与提示
+      "preLaunchTask": "debug:sbot",
       "command": "echo \"This launch configuration requires Windows.\"",
       "windows": {
         "command": "pnpm dev"
@@ -59,6 +58,7 @@
       "type": "node-terminal",
       "request": "launch",
       "name": "Launch SBot Desktop macOS",
+      "preLaunchTask": "debug:sbot",
       "command": "echo \"This launch configuration requires macOS.\"",
       "osx": {
         "command": "pnpm dev"

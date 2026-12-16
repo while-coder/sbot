@@ -149,6 +149,8 @@ export class SettingsRoutes {
                     createdAt: r.createdAt,
                     agent: profile?.agentId ?? channel?.agent ?? '',
                     saver: profile?.saver ?? channel?.saver ?? '',
+                    agentOverride: profile?.agentId ?? null,
+                    saverOverride: profile?.saver ?? null,
                     workPath: profile?.workPath || undefined,
                     autoApproveAllTools: profile?.autoApproveAllTools || undefined,
                     disableWorkspaceContext: profile?.disableWorkspaceContext ?? undefined,

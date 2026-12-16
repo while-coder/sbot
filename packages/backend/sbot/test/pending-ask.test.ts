@@ -4,8 +4,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { AgendaAgentPlugin, AgendaService, AgendaSource, AgendaStore, AgendaTriggerKind } from "agent.agenda";
 import { ASK_TOOL_NAME, AskQuestionType, createAskTool } from "channel.base";
-import { MessageRole, SingleAgentService, type ChatMessage, type IModelService } from "scorpio.ai";
+import { MessageRole, SingleAgentService, ToolApproval, type ChatMessage, type IModelService } from "scorpio.ai";
 import { AgentMemorySaver } from "scorpio.saver";
 import { AgentFileSaver } from "scorpio.saver.file";
 import { AgentSqliteSaver } from "scorpio.saver.sqlite";
@@ -138,4 +139,76 @@ test("a clarification only writes a reply and an explicit answer can resume the 
     });
     await saveAskResult(saver, pending, { id: pending.id, reason: "cancelled" });
     assert.equal(await loadPendingAsk(saver), undefined);
+});
+
+test("a saved reminder form can create and schedule an agenda without a sync model", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "sbot-agenda-ask-"));
+    const store = new AgendaStore(join(dir, "agenda.db"));
+    const saver = new AgentMemorySaver();
+    const reloaded: number[] = [];
+    const agenda = new AgendaService(store, {
+        reload: async id => { reloaded.push(id); },
+        cancel: () => {},
+    });
+    const at = new Date(Date.now() + 60_000).toISOString();
+    const args = {
+        content: "打卡",
+        schedule: { kind: AgendaTriggerKind.Absolute, at, message: "该打卡了" } as const,
+    };
+    const askMessage: ChatMessage = {
+        role: MessageRole.AI, content: "", tool_calls: [{
+            id: "ask-reminder",
+            name: ASK_TOOL_NAME,
+            args: { questions: [{ type: AskQuestionType.Input, label: "几点提醒？" }] },
+        }],
+    };
+    await saver.pushMessage({ role: MessageRole.Human, content: "明天上午提醒我打卡" });
+    assert.ok(markPendingAsk(askMessage, owner));
+    await saver.pushMessage(askMessage);
+    const pending = await loadPendingAsk(saver);
+    assert.ok(pending);
+    const formResult = await saveAskResult(saver, pending, {
+        id: pending.id, answers: { 0: "10点" }, receivedAt: Date.now(),
+    });
+
+    const reminderModel = model(history => {
+        const toolResult = history.find(message => message.tool_call_id === "create-reminder");
+        if (toolResult) {
+            assert.equal(toolResult.status, "success");
+            assert.match(String(toolResult.content), /Created agenda #1: 打卡/);
+            return { role: MessageRole.AI, content: "已创建打卡提醒" };
+        }
+        assert.equal(history.find(message => message.tool_call_id === "ask-reminder")?.content, '{"几点提醒？":"10点"}');
+        return {
+            role: MessageRole.AI, content: "",
+            tool_calls: [{ id: "create-reminder", name: "agenda_create", args }],
+        };
+    });
+    reminderModel.bindTools = tools => {
+        assert.ok(tools.some(tool => tool.name === "agenda_create"));
+    };
+    const agent = new SingleAgentService(
+        reminderModel, dir, owner.dbSessionId, [], [], undefined, saver,
+        undefined, undefined, undefined, [new AgendaAgentPlugin(agenda)],
+    );
+    try {
+        const messages = await agent.stream(formResult.content, {
+            resumeFromHistory: true,
+            executeTool: async () => ToolApproval.Allow,
+        });
+        assert.equal(messages.at(-1)?.content, "已创建打卡提醒");
+        const items = await agenda.list();
+        assert.equal(items.length, 1);
+        assert.equal(items[0].source, AgendaSource.Tool);
+        assert.equal(items[0].schedule.channelSessionId, owner.dbSessionId);
+        assert.equal(items[0].schedule.nextFireAt, Date.parse(at));
+        const replay = await agenda.create({ ...args, source: AgendaSource.Sync, channelSessionId: owner.dbSessionId });
+        assert.equal(replay.created, false);
+        assert.equal(replay.item.id, items[0].id);
+        assert.deepEqual(reloaded, [items[0].id]);
+    } finally {
+        await agent.dispose();
+        store.dispose();
+        await rm(dir, { recursive: true, force: true });
+    }
 });
