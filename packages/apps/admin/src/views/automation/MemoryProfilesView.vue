@@ -5,7 +5,6 @@ import { apiFetch } from '@/shared/api'
 import { store } from '@/shared/store'
 import { settingsManager } from '@/managers/settingsManager'
 import { modelManager } from '@/managers/modelManager'
-import { promptFileManager } from '@/managers/promptFileManager'
 import { SButton, SInput, SSelect, SModal, SFormItem, SBadge, SPageToolbar, SPageContent, SEntityTable, type EntityTableColumn, toast, confirm } from '@qingfeng346/ui-kit'
 import MemoryListModal from '@/components/modals/MemoryListModal.vue'
 import ResourceRefs from '@/components/ResourceRefs.vue'
@@ -16,8 +15,6 @@ interface MemoryProfileForm {
   enabled: boolean
   writerModel: string
   selectorModel: string
-  writerPromptFile: string
-  readPromptFile: string
 }
 
 const { t } = useI18n()
@@ -56,34 +53,14 @@ function emptyForm(): MemoryProfileForm {
     enabled: true,
     writerModel: '',
     selectorModel: '',
-    writerPromptFile: '',
-    readPromptFile: '',
   }
 }
 
 const form = ref<MemoryProfileForm>(emptyForm())
 
-const promptFiles = promptFileManager.list('memory')
-const writerPromptFiles = computed(() => filterPromptFiles('write', form.value.writerPromptFile))
-const readPromptFiles = computed(() => filterPromptFiles('read', form.value.readPromptFile))
-
-async function loadPrompts() {
-  try {
-    await promptFileManager.ensure('memory')
-  } catch {}
-}
-
-function filterPromptFiles(kind: 'write' | 'read', selectedPath: string): { path: string }[] {
-  const prefix = kind === 'write' ? 'memory/writer/' : 'memory/reader/'
-  const out = promptFiles.value.filter(p => p.path.replace(/\\/g, '/').startsWith(prefix))
-  if (selectedPath && !out.some(p => p.path === selectedPath)) out.unshift({ path: selectedPath })
-  return out
-}
-
 function openAdd() {
   editingId.value = null
   form.value = emptyForm()
-  loadPrompts()
   showModal.value = true
 }
 
@@ -95,10 +72,7 @@ function openEdit(id: string) {
     enabled: !!p.enabled,
     writerModel: p.writerModel || '',
     selectorModel: p.selectorModel || '',
-    writerPromptFile: p.writerPromptFile || '',
-    readPromptFile: p.readPromptFile || '',
   }
-  loadPrompts()
   showModal.value = true
 }
 
@@ -114,8 +88,6 @@ async function save() {
       writerModel: form.value.writerModel,
     }
     if (form.value.selectorModel) body.selectorModel = form.value.selectorModel
-    if (form.value.writerPromptFile) body.writerPromptFile = form.value.writerPromptFile
-    if (form.value.readPromptFile)   body.readPromptFile   = form.value.readPromptFile
     const id = editingId.value
     const res = id
       ? await apiFetch(`/api/settings/memoryProfiles/${encodeURIComponent(id)}`, 'PUT', body)
@@ -217,12 +189,6 @@ function modelLabel(id: string | undefined | null): string {
       </SFormItem>
       <SFormItem :label="t('memory_profiles.selector_model')">
         <SSelect v-model:value="form.selectorModel" :options="[{ value: '', label: t('memory_profiles.use_writer_model') }, ...modelOptions.map(m => ({ value: m.id, label: m.label }))]" />
-      </SFormItem>
-      <SFormItem :label="t('memory_profiles.writer_prompt')">
-        <SSelect v-model:value="form.writerPromptFile" :options="[{ value: '', label: t('common.default') }, ...writerPromptFiles.map(p => ({ value: p.path, label: p.path }))]" />
-      </SFormItem>
-      <SFormItem :label="t('memory_profiles.read_prompt')">
-        <SSelect v-model:value="form.readPromptFile" :options="[{ value: '', label: t('common.default') }, ...readPromptFiles.map(p => ({ value: p.path, label: p.path }))]" />
       </SFormItem>
       <template #footer>
         <SButton type="outline" @click="showModal = false">{{ t('common.cancel') }}</SButton>

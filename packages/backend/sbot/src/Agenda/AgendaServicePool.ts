@@ -37,7 +37,7 @@ const resolveConfig: AgendaServiceConfigResolver = (agendaId) => {
     const triggerEngine = agendaTriggerEnginePool.get(agendaId);
 
     let extractor: IAgendaExtractor | undefined;
-    if (profile.syncModel) {
+    if (profile.syncModel && !config.isModelPlaceholder(profile.syncModel)) {
         const extractorModel = config.getModelService(profile.syncModel, true);
         if (!extractorModel) {
             throw new Error(`AgendaProfile "${agendaId}" syncModel "${profile.syncModel}" cannot be resolved`);
@@ -46,7 +46,7 @@ const resolveConfig: AgendaServiceConfigResolver = (agendaId) => {
         sub.registerInstance(ILoggerService, { getLogger: (name: string) => LoggerService.getLogger(name) });
         sub.registerInstance(IModelService, extractorModel);
         sub.registerInstance(T_AgendaName, profile.name);
-        sub.registerInstance(T_AgendaExtractorSystemPrompt, loadPrompt(profile.syncPromptFile ?? DEFAULT_SYNC_PROMPT));
+        sub.registerInstance(T_AgendaExtractorSystemPrompt, loadPrompt(DEFAULT_SYNC_PROMPT));
         sub.registerInstance(T_AgendaSelectorSystemPrompt, loadPrompt(DEFAULT_SELECTOR_PROMPT));
         sub.registerSingleton(IAgendaExtractor, AgendaExtractor);
         extractor = sub.resolve<IAgendaExtractor>(IAgendaExtractor);
@@ -65,7 +65,7 @@ agendaServicePool.setLoggerService({ getLogger: (name: string) => LoggerService.
 
 /**
  * 启动时对所有已启用的 agendaProfile 触发一次 forceExtract，消化上次进程残留的
- * pending 抽取队列。无 syncModel 的 profile 在 service 内会直接 noop，安全幂等。
+ * pending 抽取队列。同步模型为空或为未配置的占位模型时，不执行抽取。
  *
  * forceExtract 同步 acquire 并唤醒 drain，内部记录触发失败。
  * 启动时不阻塞主流程；进程启动时间不受 agenda profile 数量影响。

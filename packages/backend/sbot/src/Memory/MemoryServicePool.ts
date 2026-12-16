@@ -40,9 +40,9 @@ const resolveConfig: MemoryServiceConfigResolver = (memoryId) => {
         dbPath: path.join(memoryDir, "memory.db"),
         writerModel,
         selectorModel,
-        writerPrompt: loadMemoryPrompt(profile.writerPromptFile ?? DEFAULT_WRITER_PROMPT, promptOverrides),
+        writerPrompt: loadMemoryPrompt(DEFAULT_WRITER_PROMPT, promptOverrides),
         selectorPrompt: loadMemoryPrompt(DEFAULT_SELECTOR_PROMPT, promptOverrides),
-        readTemplate: loadMemoryPrompt(profile.readPromptFile ?? DEFAULT_READ_PROMPT, promptOverrides),
+        readTemplate: loadMemoryPrompt(DEFAULT_READ_PROMPT, promptOverrides),
     };
 };
 

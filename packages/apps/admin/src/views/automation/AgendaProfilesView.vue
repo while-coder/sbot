@@ -5,7 +5,6 @@ import { apiFetch } from '@/shared/api'
 import { store } from '@/shared/store'
 import { settingsManager } from '@/managers/settingsManager'
 import { modelManager } from '@/managers/modelManager'
-import { promptFileManager } from '@/managers/promptFileManager'
 import { SButton, SInput, SSelect, SModal, SFormItem, SBadge, SPageToolbar, SPageContent, SEntityTable, type EntityTableColumn, toast, confirm } from '@qingfeng346/ui-kit'
 import AgendaListModal from '@/components/modals/AgendaListModal.vue'
 import ResourceRefs from '@/components/ResourceRefs.vue'
@@ -15,7 +14,6 @@ interface AgendaProfileForm {
   name: string
   enabled: boolean
   syncModel: string
-  syncPromptFile: string
 }
 
 const { t } = useI18n()
@@ -40,30 +38,21 @@ const columns = computed<EntityTableColumn[]>(() => [
   { key: 'name',      label: t('common.name'),               primary: true },
   { key: 'enabled',   label: t('common.enabled'),            width: '100px', align: 'center' },
   { key: 'syncModel', label: t('agenda_profiles.sync_model'), width: '200px' },
-  { key: 'prompt',    label: t('agenda_profiles.prompt'),     width: '260px' },
   { key: 'ops',       label: t('common.ops'),                ops: true, width: '260px', align: 'center' },
 ])
 
 const showModal = ref(false)
 const editingId = ref<string | null>(null)
-const form = ref<AgendaProfileForm>({ name: '', enabled: true, syncModel: '', syncPromptFile: '' })
+const form = ref<AgendaProfileForm>({ name: '', enabled: true, syncModel: '' })
 
 const agendaListModal = ref<InstanceType<typeof AgendaListModal> | null>(null)
 function viewAgendas(row: { id: string; name?: string }) {
   agendaListModal.value?.openByAgendaId(row.id, row.name || row.id)
 }
 
-const promptFiles = promptFileManager.list('agenda/sync')
-async function loadPrompts() {
-  try {
-    await promptFileManager.ensure('agenda/sync')
-  } catch {}
-}
-
 function openAdd() {
   editingId.value = null
-  form.value = { name: '', enabled: true, syncModel: '', syncPromptFile: '' }
-  loadPrompts()
+  form.value = { name: '', enabled: true, syncModel: '' }
   showModal.value = true
 }
 
@@ -74,9 +63,7 @@ function openEdit(id: string) {
     name: p.name || '',
     enabled: !!p.enabled,
     syncModel: p.syncModel || '',
-    syncPromptFile: p.syncPromptFile || '',
   }
-  loadPrompts()
   showModal.value = true
 }
 
@@ -88,7 +75,6 @@ async function save() {
       enabled: form.value.enabled,
     }
     if (form.value.syncModel) body.syncModel = form.value.syncModel
-    if (form.value.syncPromptFile) body.syncPromptFile = form.value.syncPromptFile
     const id = editingId.value
     const res = id
       ? await apiFetch(`/api/settings/agendaProfiles/${encodeURIComponent(id)}`, 'PUT', body)
@@ -152,9 +138,6 @@ async function refresh() {
           <span v-if="row.syncModel">{{ modelManager.nameOf(row.syncModel) }}</span>
           <span v-else class="muted">{{ t('agenda_profiles.sync_disabled') }}</span>
         </template>
-        <template #prompt="{ row }">
-          {{ row.syncPromptFile || t('common.default') }}
-        </template>
         <template #ops="{ row }">
           <div class="ops-row">
             <SButton type="primary" size="small" @click="viewAgendas(row)">{{ t('common.view') }}</SButton>
@@ -182,9 +165,6 @@ async function refresh() {
       </SFormItem>
       <SFormItem :label="t('agenda_profiles.sync_model')">
         <SSelect v-model:value="form.syncModel" :options="[{ value: '', label: t('agenda_profiles.sync_disabled') }, ...modelOptions.map(m => ({ value: m.id, label: m.label }))]" />
-      </SFormItem>
-      <SFormItem :label="t('agenda_profiles.prompt')">
-        <SSelect v-model:value="form.syncPromptFile" :options="[{ value: '', label: t('common.default') }, ...promptFiles.map(p => ({ value: p.path, label: p.path }))]" />
       </SFormItem>
       <template #footer>
         <SButton type="outline" @click="showModal = false">{{ t('common.cancel') }}</SButton>

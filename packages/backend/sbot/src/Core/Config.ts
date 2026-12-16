@@ -362,11 +362,11 @@ class Config {
       changed = true;
     }
     if (!memories[DEFAULT_MEMORY_ID]) {
-      memories[DEFAULT_MEMORY_ID] = { name: '默认长期记忆', enabled: true, writerModel: DEFAULT_MODEL_ID };
+      memories[DEFAULT_MEMORY_ID] = { name: '默认长期记忆', enabled: true, writerModel: DEFAULT_MODEL_ID, selectorModel: DEFAULT_MODEL_ID };
       changed = true;
     }
     if (!agendas[DEFAULT_AGENDA_ID]) {
-      agendas[DEFAULT_AGENDA_ID] = { name: '默认事项', enabled: true };
+      agendas[DEFAULT_AGENDA_ID] = { name: '默认事项', enabled: true, syncModel: DEFAULT_MODEL_ID };
       changed = true;
     }
     const model = this.defaultAgentModelId();

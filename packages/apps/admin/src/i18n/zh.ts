@@ -410,8 +410,6 @@ export default {
     writer_model_placeholder: '后台 MemoryLLM（建议 reasoning 强的模型）',
     selector_model: 'Selector 模型',
     use_writer_model: '使用 Writer 模型',
-    writer_prompt: 'Writer 系统 Prompt',
-    read_prompt: 'Read 路径模板',
     run_consolidate: '整理记忆',
     consolidate_queued: '已加入整理队列：#{id}',
     run_reconcile: '同步文件索引',
@@ -470,7 +468,6 @@ export default {
     name_placeholder: '如：默认事项',
     sync_model: '同步模型',
     sync_disabled: '不启用同步',
-    prompt: '同步 Prompt',
     confirm_delete: '删除事项模板 "{name}"？该模板下的定时任务和触发历史都会被清除。',
   },
   memory: {

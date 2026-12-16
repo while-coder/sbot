@@ -58,8 +58,8 @@ sbot 运行时配置目录是 `~/.sbot/`。处理配置问题时只需要围绕�
 | `contextFileNames` | workPath 向上扫描的上下文文件优先级；为空/未设时默认 `SBOT.md`, `AGENTS.md`，大小写不敏感 | `PUT /api/settings/general` |
 | `models` | `Record<UUID, ModelConfig>`，模型配置 | `/api/settings/models` |
 | `savers` | `Record<UUID, { name, type }>`，`type=file/sqlite/memory` | `/api/settings/savers` |
-| `memoryProfiles` | 长期记忆模板，含 `enabled`, `writerModel`, 可选 `selectorModel`, prompt 文件 | `/api/settings/memoryProfiles` |
-| `agendaProfiles` | 事项模板，含 `enabled`, `syncModel`, prompt 文件 | `/api/settings/agendaProfiles` |
+| `memoryProfiles` | 长期记忆模板，含 `enabled`, `writerModel`, 可选 `selectorModel` | `/api/settings/memoryProfiles` |
+| `agendaProfiles` | 事项模板，含 `enabled`, `syncModel` | `/api/settings/agendaProfiles` |
 | `channels` | channel 默认配置；内置 `web` 固定存在 | `/api/settings/channels` |
 | `plugins` | 额外 channel plugin 包名或路径；另会扫描 `~/.sbot/plugins/*/index.js` | 通常需改文件或对应 UI |
 

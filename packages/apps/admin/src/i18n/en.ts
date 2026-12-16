@@ -410,8 +410,6 @@ export default {
     writer_model_placeholder: 'MemoryLLM (reasoning-capable recommended)',
     selector_model: 'Selector Model',
     use_writer_model: 'Use Writer Model',
-    writer_prompt: 'Writer System Prompt',
-    read_prompt: 'Read Path Template',
     run_consolidate: 'Clean Up Memories',
     consolidate_queued: 'Consolidation queued: #{id}',
     run_reconcile: 'Sync File Index',
@@ -470,7 +468,6 @@ export default {
     name_placeholder: 'e.g. Default Agenda',
     sync_model: 'Sync Model',
     sync_disabled: 'Sync disabled',
-    prompt: 'Sync Prompt',
     confirm_delete: 'Delete agenda profile "{name}"? Its scheduled tasks and run history will be removed.',
   },
   memory: {
