@@ -165,6 +165,7 @@ export class AgendaRoutes {
     private parseFilter(query: any): AgendaListFilter {
         const status = this.parseStatus(query.status);
         const filter: AgendaListFilter = { status };
+        if (query.enabled === 'true' || query.enabled === 'false') filter.enabled = query.enabled === 'true';
         if (query.priority && Object.values(AgendaPriority).includes(query.priority)) filter.priority = query.priority as AgendaPriority;
         const limit = num(query.limit);
         if (limit && limit > 0) filter.limit = limit;

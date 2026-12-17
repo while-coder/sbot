@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { SButton, SFormItem, SInput, SSelect, STextarea } from '@qingfeng346/ui-kit'
-import SessionSelect from '@/components/SessionSelect.vue'
-import type { TriggerDraft } from '@/composables/agendaTriggerDraft'
+import SessionSelect from './SessionSelect.vue'
+import type { TriggerDraft } from './agendaTriggerDraft'
 
 // 事项表单的调度字段。
 const props = defineProps<{
@@ -16,7 +16,6 @@ const { t } = useI18n()
 const kindOptions = [
   { value: 'absolute', label: t('agenda.trigger_absolute') },
   { value: 'interval', label: t('agenda.trigger_interval') },
-  { value: 'cron', label: t('agenda.trigger_cron') },
 ]
 const unitOptions = [
   { value: 'minute', label: t('agenda.unit_minute') },
@@ -50,21 +49,6 @@ const actionOptions = [
           <SInput :value="String(props.draft.amount)" type="number" min="1" class="agenda-trigger-amount" @update:value="(v: string | number) => { props.draft.amount = Number(v) }" />
           <SSelect v-model:value="props.draft.unit" :options="unitOptions" />
         </div>
-      </SFormItem>
-      <SFormItem :label="t('agenda.edit_trigger_start_at')" :hint="t('agenda.edit_trigger_start_at_hint')">
-        <div class="agenda-trigger-due">
-          <input v-model="props.draft.startAt" type="datetime-local" :aria-label="t('agenda.edit_trigger_start_at')" class="agenda-trigger-datetime" />
-          <SButton v-if="props.draft.startAt" type="outline" size="small" @click="props.draft.startAt = ''">{{ t('agenda.edit_clear_due') }}</SButton>
-        </div>
-      </SFormItem>
-      <SFormItem :label="t('agenda.edit_trigger_count')" :hint="t('agenda.edit_trigger_count_hint')">
-        <SInput v-model:value="props.draft.count" type="number" min="1" :placeholder="t('agenda.edit_trigger_count_placeholder')" />
-      </SFormItem>
-    </div>
-
-    <div v-else-if="props.draft.kind === 'cron'" class="agenda-trigger-block">
-      <SFormItem :label="t('agenda.edit_trigger_cron_expr')" :hint="t('agenda.edit_trigger_cron_expr_hint')">
-        <SInput v-model:value="props.draft.expr" :placeholder="'0 0 9 * * 1-5'" />
       </SFormItem>
       <SFormItem :label="t('agenda.edit_trigger_start_at')" :hint="t('agenda.edit_trigger_start_at_hint')">
         <div class="agenda-trigger-due">

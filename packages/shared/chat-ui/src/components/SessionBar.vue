@@ -107,6 +107,7 @@ function formatSessionCreatedAt(value?: number): string {
     <div v-if="showHeader" class="chatui-session-bar-header">
       <SButton type="outline" size="small" block @click="emit('newSession')">{{ L.newSession }}</SButton>
     </div>
+    <slot name="navigation" />
     <div v-if="searchable" class="chatui-session-bar-search">
       <svg class="chatui-session-bar-search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
         <circle cx="7" cy="7" r="4.5"/>

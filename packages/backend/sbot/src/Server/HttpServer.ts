@@ -73,13 +73,25 @@ class HttpServer {
         app.use(express.json());
 
         // CORS
-        app.all(/(.*)/, (_req, res, next) => {
+        app.all(/(.*)/, (req, res, next) => {
             res.header('Access-Control-Allow-Origin', '*');
             res.header('Access-Control-Allow-Credentials', 'true');
             res.header('Access-Control-Allow-Headers', 'Content-Type,Content-Length,Authorization,Accept,X-Requested-With');
             res.header('Access-Control-Allow-Methods', 'PUT,POST,GET,DELETE,OPTIONS');
+            const desktopAgendaPreflight = process.env.SBOT_DESKTOP === '1' && process.env.SBOT_HTTP_HOST === '127.0.0.1'
+                && req.method === 'OPTIONS' && req.get('Access-Control-Request-Method') === 'PATCH'
+                && /^\/api\/agendas\/\d+$/.test(req.path);
+            if (desktopAgendaPreflight) {
+                res.vary('Origin').vary('Access-Control-Request-Method');
+                const origin = req.get('Origin');
+                if (origin === 'http://tauri.localhost' || origin === 'tauri://localhost'
+                    || (isDev && origin === 'http://localhost:1520')) {
+                    res.header('Access-Control-Allow-Origin', origin);
+                    res.header('Access-Control-Allow-Methods', 'PATCH');
+                }
+            }
             res.header('Access-Control-Max-Age', '86400');
-            if (_req.method === 'OPTIONS') { res.sendStatus(200); return; }
+            if (req.method === 'OPTIONS') { res.sendStatus(200); return; }
             next();
         });
 

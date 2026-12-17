@@ -9,12 +9,14 @@
   },
   "dependencies": {
     "better-sqlite3": "catalog:",
+    "luxon": "^3.7.2",
     "scorpio.ai": "workspace:*",
     "scorpio.di": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@types/better-sqlite3": "catalog:",
+    "@types/luxon": "^3.7.1",
     "@types/node": "catalog:",
     "rimraf": "catalog:",
     "typescript": "catalog:"

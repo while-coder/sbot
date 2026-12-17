@@ -1,7 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { SSelect } from '@qingfeng346/ui-kit'
-import { channelManager, type ChannelSession } from '@/managers/channelManager'
+import { useAutomationApi } from './api'
+
+interface ChannelSession {
+  id: number
+  channelId: string
+  sessionId: string
+  sessionName?: string | null
+  autoSessionName?: string | null
+  agenda?: string | null
+}
 
 const props = withDefaults(defineProps<{
   /** 选中的频道会话 db id；null = 未选 / 自动。 */
@@ -23,10 +32,17 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{ 'update:modelValue': [value: number | null] }>()
 
-const sessions = channelManager.list
+const apiFetch = useAutomationApi()
+const sessions = ref<ChannelSession[]>([])
+const channels = ref<Record<string, { name?: string }>>({})
 
-onMounted(() => {
-  channelManager.ensure().catch(() => {})
+onMounted(async () => {
+  const [sessionResult, settingsResult] = await Promise.allSettled([
+    apiFetch('/api/channel-sessions'),
+    apiFetch('/api/settings'),
+  ])
+  if (sessionResult.status === 'fulfilled') sessions.value = sessionResult.value?.data ?? []
+  if (settingsResult.status === 'fulfilled') channels.value = settingsResult.value?.data?.channels ?? {}
 })
 
 interface Group { channelName: string; sessions: ChannelSession[] }
@@ -48,7 +64,7 @@ const groups = computed<Group[]>(() => {
     arr.push(s)
     map.set(s.channelId, arr)
   }
-  return [...map.entries()].map(([channelId, arr]) => ({ channelName: channelManager.channelName(channelId), sessions: arr }))
+  return [...map.entries()].map(([channelId, arr]) => ({ channelName: channels.value[channelId]?.name || channelId, sessions: arr }))
 })
 
 // 选中值不在可见分组里（会话被删/未绑定该 agenda）时补一条占位，避免值显示丢失。

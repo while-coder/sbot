@@ -129,6 +129,7 @@ onUnmounted(() => {
       v-else-if="transport && modelsConfigured"
       :key="settingsVersion"
       :transport="transport"
+      show-automation
       :show-attachments="true"
       :show-compact-settings="false"
       layout-mode="auto"

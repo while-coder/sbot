@@ -2,6 +2,7 @@
 import type { ChatLabels } from '../types'
 import type { BuiltInToolDetail } from '../toolCallFormat'
 import TaskPlanPanel from './TaskPlanPanel.vue'
+import AgendaToolDetails from './AgendaToolDetails.vue'
 
 const props = defineProps<{ detail: BuiltInToolDetail; labels: Required<ChatLabels> }>()
 
@@ -43,6 +44,7 @@ function changeLabel(kind: string) {
       </dl>
     </div>
   </section>
+  <AgendaToolDetails v-else-if="detail.kind === 'agenda-create' || detail.kind === 'agenda-list'" :detail="detail" :labels="labels" />
   <template v-else>
     <div class="builtin-meta">
       <span>{{ labels.agent }}</span>

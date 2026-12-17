@@ -222,6 +222,21 @@ fn spawn_backend(app: &AppHandle, port: u16) -> Result<(Child, Arc<Mutex<Vec<Str
         if !debug_dir.join("index.js").is_file() {
             return Err("未找到 sbot debug 产物，请先运行 pnpm run debug:sbot".into());
         }
+        #[cfg(windows)]
+        let mut cmd = {
+            // Windows 和 Cargo 都可能优先搜索主程序同目录，跳过打包用的 Node sidecar。
+            let sidecar = node_sidecar_path()
+                .ok()
+                .and_then(|node| node.canonicalize().ok());
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let node = std::env::split_paths(&path)
+                .filter(|dir| dir.is_absolute())
+                .filter_map(|dir| dir.join("node.exe").canonicalize().ok())
+                .find(|node| node.is_file() && Some(node) != sidecar.as_ref())
+                .ok_or("未在 PATH 中找到开发环境的 node.exe")?;
+            Command::new(node)
+        };
+        #[cfg(not(windows))]
         let mut cmd = Command::new("node");
         cmd.arg("index.js");
         (cmd, debug_dir)

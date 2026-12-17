@@ -2,6 +2,7 @@ import { AskQuestionType, MessageRole } from './types'
 import type { ChatLabels, ChatMessage, ToolCall, StoredMessage } from './types'
 import { tpl } from './labels'
 import { taskPlanSteps, type TaskPlanStep } from './taskPlan'
+import { presentAgendaCreate, presentAgendaList, type AgendaToolDetail } from './agendaToolFormat'
 
 function truncate(s: string, max: number): string {
   return s.length > max ? s.slice(0, max) + '…' : s
@@ -59,11 +60,13 @@ export type BuiltInToolDetail =
   | { kind: 'files'; changes: ChangedFile[] }
   | { kind: 'agent'; agentId: string; task: string }
   | { kind: 'ask'; title?: string; questions: AskToolQuestion[]; answered: boolean }
+  | AgendaToolDetail
 
 interface ToolPresentation {
   title: string
   summary: string
   detail?: BuiltInToolDetail
+  resultInDetail?: boolean
 }
 
 function nonemptyString(value: unknown): value is string {
@@ -101,6 +104,9 @@ export function toolCountLabel(name: string) {
       return 'toolSearchCount'
     case '_ask':
       return 'toolAskCount'
+    case 'agenda_create':
+    case 'agenda_list':
+      return 'toolAgendaCount'
     default:
       return 'toolCalls'
   }
@@ -109,6 +115,10 @@ export function toolCountLabel(name: string) {
 export function presentToolCall(call: ToolCall, labels: Required<ChatLabels>, result?: ChatMessage): ToolPresentation {
   const args = call.args as Record<string, unknown> | null
   switch (call.name) {
+    case 'agenda_create':
+      return presentAgendaCreate(call.args, labels, result) ?? { title: labels.toolAgendaCreate, summary: inlineArgs(call) }
+    case 'agenda_list':
+      return presentAgendaList(labels, result)
     case '_ask': {
       const answers = readAskAnswers(result)
       const answered = answers.size > 0

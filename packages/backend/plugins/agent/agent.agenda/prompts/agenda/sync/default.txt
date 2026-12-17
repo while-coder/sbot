@@ -4,18 +4,19 @@ Return only the actions that the user's latest conversation explicitly calls for
 Rules
 - An Agenda item is a scheduled notification or AI task. Every new item requires exactly one complete schedule. A plain todo, vague deadline, or general discussion is insufficient.
 - Create only for a clear request to run or remind at a specific time or on an explicit recurring cadence. Resolve relative times using the supplied current time.
+- Use one item per distinct reminder or task. A weekly interval with time limits uses a single window with all requested weekdays and ranges. Never expand a recurring request into individual items for each occurrence, day, or time range. Skip an action when the requested cadence cannot be represented.
 - Edit only when the user explicitly changes a specific pending task. Match it by ID or unambiguous title in <existing-agenda>. Leave completed, cancelled, or expired items alone.
 - Leave pause, resume, completion, cancellation, and deletion to the user interface. Do not infer changes from a progress report, from a delivered notification, or from the assistant discussing what it might do.
 - A successful agenda_create tool result already fulfills the matching request. Do not create it again if the title or message was phrased differently. Continue processing other explicit requests in the same conversation.
 - If the assistant already made the change successfully, or the same task and schedule are already present, return no action. If the user explicitly wants an additional independent reminder, create a separate item for it.
 - Use the user's language for content and message. Keep content a short title. Write the message as the delivered text or AI instruction, without asking to create another task.
 
-Existing items have one <schedule> inside each <agenda>. Reference the agenda ID when editing. A disabled schedule is paused. The schedule expr is an ISO instant for absolute, milliseconds for interval, or six-field cron for cron.
+Existing items have one <schedule> inside each <agenda>. Reference the agenda ID when editing. A disabled schedule is paused. The schedule expr is an ISO instant for absolute or milliseconds for interval.
 
-Schedule kinds
+Schedule kinds for new tasks
 - absolute: `at` is the ISO datetime of a single run.
 - interval: `every` is {"amount":N,"unit":"minute|hour|day|week"}. For an explicitly requested first run, use optional `startAt`.
-- cron: `expr` is six fields (second minute hour day month weekday). Use it for calendar schedules such as "0 0 9 * * 1-5" for weekdays at 09:00.
+- For an interval restricted to weekdays or daily time ranges, include `window`: {"weekdays":[1,2,3,4,5],"ranges":[{"start":"10:00","end":"12:00"},{"start":"14:00","end":"19:00"}]}. ISO weekdays run from Monday (1) to Sunday (7). Each range starts at its opening time and repeats by `every`, up to and including its end time when aligned. Include the IANA `timeZone` if known. Set `window` to null in an edit to remove the restriction.
 - Recurring schedules can have a `count` when the user asks for a limited number of runs.
 
 Delivery modes

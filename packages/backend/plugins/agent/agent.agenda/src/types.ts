@@ -29,7 +29,10 @@ export enum AgendaAssignee {
 export enum AgendaTriggerKind {
     Absolute = 'absolute',
     Interval = 'interval',
-    Cron = 'cron',
+}
+
+export function isAgendaTriggerKind(value: unknown): value is AgendaTriggerKind {
+    return value === AgendaTriggerKind.Absolute || value === AgendaTriggerKind.Interval;
 }
 
 export { SessionDeliveryMode as AgendaTriggerAction };
@@ -46,6 +49,16 @@ export interface AgendaRelativeTime {
     unit: AgendaTimeUnit;
 }
 
+export interface AgendaScheduleWindowInput {
+    weekdays: number[];
+    ranges: { start: string; end: string }[];
+    timeZone?: string;
+}
+
+export interface AgendaScheduleWindow extends AgendaScheduleWindowInput {
+    timeZone: string;
+}
+
 interface ScheduleDelivery {
     action?: SessionDeliveryMode;
     message: string;
@@ -55,16 +68,15 @@ interface ScheduleDelivery {
 
 export type AgendaScheduleSpec = ScheduleDelivery & (
     | { kind: AgendaTriggerKind.Absolute; at: string }
-    | { kind: AgendaTriggerKind.Interval; every: AgendaRelativeTime; startAt?: string; count?: number }
-    | { kind: AgendaTriggerKind.Cron; expr: string; startAt?: string; count?: number }
+    | { kind: AgendaTriggerKind.Interval; every: AgendaRelativeTime; startAt?: string; count?: number; window?: AgendaScheduleWindowInput }
 );
 
 export interface AgendaSchedulePatch extends Partial<ScheduleDelivery> {
     kind?: AgendaTriggerKind;
     at?: string;
     every?: AgendaRelativeTime;
-    expr?: string;
     startAt?: string;
+    window?: AgendaScheduleWindowInput | null;
     /** 0 means unlimited for recurring schedules. */
     count?: number;
 }
@@ -92,6 +104,7 @@ export interface AgendaUpdatePatch {
 export interface AgendaListFilter {
     channelSessionId?: number;
     status?: AgendaStatus | 'all';
+    enabled?: boolean;
     priority?: AgendaPriority;
     assignee?: AgendaAssignee;
     limit?: number;
@@ -105,8 +118,9 @@ export interface AgendaCreateResult {
 
 export interface AgendaSchedule {
     kind: AgendaTriggerKind;
-    /** ISO instant, interval in milliseconds, or six-field cron, according to kind. */
+    /** ISO instant or interval in milliseconds, according to kind. */
     expr: string;
+    window?: AgendaScheduleWindow;
     action: SessionDeliveryMode;
     message: string;
     channelSessionId: number;

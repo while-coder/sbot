@@ -2,10 +2,11 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { SBadge, SModal, toast } from '@qingfeng346/ui-kit'
-import { apiFetch } from '@/shared/api'
-import type { AgendaRow, AgendaTriggerFire } from '@/composables/useAgendas'
+import { useAutomationApi } from './api'
+import type { AgendaRow, AgendaTriggerFire } from './useAgendas'
 
 const { t } = useI18n()
+const apiFetch = useAutomationApi()
 
 const visible = ref(false)
 const loading = ref(false)

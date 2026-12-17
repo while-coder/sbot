@@ -1,4 +1,4 @@
-import type { AgendaSchedule, AgendaTriggerAction, AgendaTriggerKind } from '@/composables/useAgendas'
+import type { AgendaSchedule, AgendaScheduleWindow, AgendaTriggerAction, AgendaTriggerKind } from './useAgendas'
 
 export type TriggerUnit = 'minute' | 'hour' | 'day' | 'week'
 
@@ -10,11 +10,10 @@ export interface TriggerDraft {
   // interval
   amount: number
   unit: TriggerUnit
-  // cron
-  expr: string
   // shared schedule
   startAt: string
   count: string
+  window: AgendaScheduleWindow | null
   // shared delivery
   action: AgendaTriggerAction
   message: string
@@ -59,9 +58,9 @@ export function emptyDraft(): TriggerDraft {
     at: tsToLocalInput(inOneHour.getTime()),
     amount: 1,
     unit: 'day',
-    expr: '',
     startAt: '',
     count: '',
+    window: null,
     action: 'notify',
     message: '',
     channelSessionId: 0,
@@ -74,9 +73,11 @@ export function triggerToDraft(trigger: AgendaSchedule): TriggerDraft {
     at: '',
     amount: 1,
     unit: 'day',
-    expr: '',
     startAt: '',
     count: trigger.maxFires > 0 ? String(trigger.maxFires) : '',
+    window: trigger.window ? {
+      ...trigger.window, weekdays: [...trigger.window.weekdays], ranges: trigger.window.ranges.map(range => ({ ...range })),
+    } : null,
     action: trigger.action,
     message: trigger.message ?? '',
     channelSessionId: trigger.channelSessionId > 0 ? trigger.channelSessionId : 0,
@@ -90,8 +91,6 @@ export function triggerToDraft(trigger: AgendaSchedule): TriggerDraft {
       base.amount = amount
       base.unit = unit
     }
-  } else if (trigger.kind === 'cron') {
-    base.expr = trigger.expr
   }
   return base
 }
@@ -119,19 +118,19 @@ export function draftToSpec(d: TriggerDraft): Record<string, unknown> | null {
     if (!Number.isSafeInteger(count) || count <= 0) return null
     base.count = Math.floor(count)
   }
-  if (d.kind === 'interval') {
-    const amount = Number(d.amount)
-    if (!Number.isSafeInteger(amount) || amount <= 0) return null
-    base.every = { amount: Math.floor(amount), unit: d.unit }
-    return base
+  const amount = Number(d.amount)
+  if (!Number.isSafeInteger(amount) || amount <= 0) return null
+  base.every = { amount: Math.floor(amount), unit: d.unit }
+  if (d.window) {
+    const { weekdays, ranges, timeZone } = d.window
+    const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/
+    const sorted = [...ranges].sort((a, b) => a.start.localeCompare(b.start))
+    if (!weekdays.length || !ranges.length || !timeZone.trim() || amount * UNIT_MS[d.unit] > UNIT_MS.day
+      || sorted.some((range, index) => !clock.test(range.start) || !clock.test(range.end)
+        || range.start > range.end || (index > 0 && sorted[index - 1].end >= range.start))) return null
+    base.window = { weekdays: [...weekdays].sort((a, b) => a - b), ranges: sorted, timeZone: timeZone.trim() }
   }
-  if (d.kind === 'cron') {
-    const expr = d.expr.trim()
-    if (expr.split(/\s+/).length !== 6) return null
-    base.expr = expr
-    return base
-  }
-  return null
+  return base
 }
 
 
@@ -142,6 +141,7 @@ export function draftToPatch(original: TriggerDraft, current: TriggerDraft): Rec
   const previous = draftToSpec(original)
   if (previous && previous.kind === next.kind) {
     if ('count' in previous && !('count' in next)) next.count = 0
+    if ('window' in previous && !('window' in next)) next.window = null
     return Object.fromEntries(Object.entries(next)
       .filter(([key, value]) => JSON.stringify(previous[key]) !== JSON.stringify(value)))
   }

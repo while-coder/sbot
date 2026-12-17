@@ -357,6 +357,24 @@ defineExpose({ scrollToBottom, focusInput })
                 <path d="m3 4.5 3 3 3-3" />
               </svg>
             </button>
+            <div v-if="!workPathReadonly" class="chatui-input-config-path-wrap">
+              <button
+                class="chatui-input-config-path"
+                :title="workPath || L.workpathPlaceholder"
+                @click="emit('open-path-picker', workPath)"
+              >
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h3l1.2 1.5H12.5A1.5 1.5 0 0 1 14 7v4.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5Z" />
+                </svg>
+                <span class="chatui-input-config-path-text">{{ workPath || L.workpathPlaceholder }}</span>
+              </button>
+              <button
+                v-if="workPath"
+                class="chatui-input-config-clear"
+                :title="L.close"
+                @click="emit('update-config', 'workPath', undefined)"
+              >×</button>
+            </div>
             <template v-if="configMenuOptions.length">
               <button
                 ref="configMenuTrigger"
@@ -412,27 +430,8 @@ defineExpose({ scrollToBottom, focusInput })
         </div>
       </div>
 
-      <!-- Below-card session config row -->
-      <div v-if="steeringPending || !workPathReadonly" class="chatui-input-config" :inert="isSubmitting">
-        <span v-if="steeringPending" class="chatui-input-config-item" role="status">{{ L.steeringPending }}</span>
-        <div v-if="!workPathReadonly" class="chatui-input-config-item chatui-input-config-path-wrap">
-          <button
-            class="chatui-input-config-path"
-            :title="workPath || L.workpathPlaceholder"
-            @click="emit('open-path-picker', workPath)"
-          >
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h3l1.2 1.5H12.5A1.5 1.5 0 0 1 14 7v4.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5Z" />
-            </svg>
-            <span class="chatui-input-config-path-text">{{ workPath || L.workpathPlaceholder }}</span>
-          </button>
-          <button
-            v-if="workPath"
-            class="chatui-input-config-clear"
-            :title="L.close"
-            @click="emit('update-config', 'workPath', undefined)"
-          >×</button>
-        </div>
+      <div v-if="steeringPending" class="chatui-input-config" :inert="isSubmitting">
+        <span class="chatui-input-config-item" role="status">{{ L.steeringPending }}</span>
       </div>
     </div>
   </div>
@@ -537,6 +536,11 @@ defineExpose({ scrollToBottom, focusInput })
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+.chatui-input-toolbar-side > button,
+.chatui-input-config-path > svg {
+  flex-shrink: 0;
 }
 .chatui-icon-btn {
   display: inline-flex; align-items: center; justify-content: center;

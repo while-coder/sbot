@@ -1,14 +1,19 @@
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { apiFetch } from '@/shared/api'
+import { useAutomationApi } from './api'
 import { toast, confirm } from '@qingfeng346/ui-kit'
 
 export type AgendaStatus = 'pending' | 'done' | 'cancelled' | 'expired'
 export type AgendaPriority = 'low' | 'normal' | 'high'
 export type AgendaSource = 'user' | 'tool' | 'sync' | 'rule'
-export type AgendaTriggerKind = 'absolute' | 'interval' | 'cron'
+export type AgendaTriggerKind = 'absolute' | 'interval'
+export interface AgendaScheduleWindow {
+  weekdays: number[]
+  ranges: { start: string; end: string }[]
+  timeZone: string
+}
 export type AgendaTriggerAction = 'notify' | 'notify_and_record' | 'invoke'
-export type AgendaStatusFilter = AgendaStatus | 'all'
+export type AgendaAction = 'cancel' | 'fire'
 
 export interface AgendaItem {
   id: number
@@ -20,11 +25,11 @@ export interface AgendaItem {
   source: AgendaSource
   createdAt: number
   updatedAt: number
-  doneAt: number | null
 }
 
 export interface AgendaSchedule {
   kind: AgendaTriggerKind
+  window?: AgendaScheduleWindow
   expr: string
   action: AgendaTriggerAction
   message: string
@@ -59,19 +64,11 @@ export function firstNextFire(row: AgendaRow): number | null {
   return row.schedule.enabled ? row.schedule.nextFireAt : null
 }
 
-export function isOverdue(row: AgendaRow, now = Date.now()): boolean {
-  return row.status === 'pending' && row.schedule.enabled && row.dueAt != null && row.dueAt < now
-}
-
 export function useAgendas(agendaId: () => string) {
   const { t } = useI18n()
+  const apiFetch = useAutomationApi()
   const agendas = ref<AgendaRow[]>([])
   const loading = ref(false)
-  const statusFilter = ref<AgendaStatusFilter>('pending')
-  const pendingCount = computed(() => agendas.value.filter(row => row.status === 'pending').length)
-  const dueCount = computed(() => agendas.value.filter(row => isOverdue(row)).length)
-  const cancelledCount = computed(() => agendas.value.filter(row => row.status === 'cancelled').length)
-  const activeCount = computed(() => agendas.value.filter(row => row.schedule.enabled).length)
   let request = 0
 
   async function load(): Promise<void> {
@@ -84,7 +81,7 @@ export function useAgendas(agendaId: () => string) {
     }
     loading.value = true
     try {
-      const query = new URLSearchParams({ agendaId: id, status: statusFilter.value, limit: '300' })
+      const query = new URLSearchParams({ agendaId: id, status: 'pending', enabled: 'true', limit: '300' })
       const res = await apiFetch(`/api/agendas?${query}`)
       if (current === request) agendas.value = res.data ?? []
     } catch (error) {
@@ -100,25 +97,17 @@ export function useAgendas(agendaId: () => string) {
     await load()
   }
 
-  async function act(row: AgendaRow, action: 'complete' | 'cancel' | 'pause' | 'resume' | 'remove' | 'fire') {
-    const titleKey = {
-      complete: 'confirm_complete', cancel: 'confirm_cancel', pause: 'confirm_pause',
-      resume: 'confirm_resume', remove: 'confirm_delete', fire: 'confirm_fire_trigger',
-    }[action]
+  async function act(row: AgendaRow, action: AgendaAction) {
+    const titleKey = action === 'cancel' ? 'confirm_cancel' : 'confirm_fire_trigger'
     if (!await confirm.show({
       title: t(`agenda.${titleKey}`, { id: row.id }),
       content: '',
     })) return
     try {
-      const path = `/api/agendas/${row.id}`
-      if (action === 'remove') {
-        await apiFetch(`${path}?agendaId=${encodeURIComponent(row.agendaId)}`, 'DELETE')
-      } else {
-        const res = await apiFetch(`${path}/${action}`, 'POST', { agendaId: row.agendaId })
-        if (action === 'fire') {
-          if (res.data?.ok) toast.show('success', t('agenda.fire_trigger_ok'))
-          else toast.show('error', t('agenda.fire_trigger_no_delivery'))
-        }
+      const res = await apiFetch(`/api/agendas/${row.id}/${action}`, 'POST', { agendaId: row.agendaId })
+      if (action === 'fire') {
+        if (res.data?.ok) toast.show('success', t('agenda.fire_trigger_ok'))
+        else toast.show('error', t('agenda.fire_trigger_no_delivery'))
       }
       await load()
     } catch (error) {
@@ -126,5 +115,5 @@ export function useAgendas(agendaId: () => string) {
     }
   }
 
-  return { agendas, loading, statusFilter, pendingCount, dueCount, cancelledCount, activeCount, load, save, act }
+  return { agendas, loading, load, save, act }
 }

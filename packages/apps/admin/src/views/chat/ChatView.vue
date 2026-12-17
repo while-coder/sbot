@@ -1,38 +1,22 @@
 <script setup lang="ts">
-import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChatView, WebSocketTransport } from '@sbot/chat-ui'
-import type { SessionItem } from '@sbot/chat-ui'
 import '@sbot/chat-ui/themes/variables.css'
 // Light theme is loaded as the base (sets all --chatui-* on :root).
 // Admin's <html data-theme="dark"> overrides happen via the rules in the non-scoped
 // <style> block below (and in MessageList.vue), so we avoid a duplicate full dark import here.
 import '@sbot/chat-ui/themes/theme-light.css'
-import { SButton } from '@qingfeng346/ui-kit'
-import AgendaListModal from '@/components/modals/AgendaListModal.vue'
-import MemoryListModal from '@/components/modals/MemoryListModal.vue'
 
 const { t } = useI18n()
 const transport = new WebSocketTransport()
 const SESSION_KEY = 'sbot:admin:active-session'
 const initialSessionId = sessionStorage.getItem(SESSION_KEY)
-const agendaListModal = ref<InstanceType<typeof AgendaListModal>>()
-const memoryListModal = ref<InstanceType<typeof MemoryListModal>>()
 
 function rememberSession(id: string | null) {
   if (id === null) sessionStorage.removeItem(SESSION_KEY)
   else sessionStorage.setItem(SESSION_KEY, id)
 }
 
-function openAgenda(session: SessionItem) {
-  if (!session.agenda) return
-  agendaListModal.value?.openByAgendaId(session.agenda, session.name || session.id)
-}
-
-function openMemory(session: SessionItem) {
-  if (!session.memory) return
-  memoryListModal.value?.openByMemoryId(session.memory, session.name || session.id)
-}
 </script>
 
 <template>
@@ -42,23 +26,14 @@ function openMemory(session: SessionItem) {
       :labels="{ settings: t('nav.session_status') }"
       :initial-session-id="initialSessionId"
       :initial-session-bar-width="248"
+      show-automation
       @session-change="rememberSession"
     >
       <template #session-sidebar-heading>
         <h2 class="history-heading">{{ t('nav.chat_history') }}</h2>
       </template>
-      <template #status-actions="{ session }">
-        <SButton v-if="session?.agenda" type="outline" size="small" @click="openAgenda(session)">
-          {{ t('agenda.title') }}
-        </SButton>
-        <SButton v-if="session?.memory" type="outline" size="small" @click="openMemory(session)">
-          {{ t('memory.title') }}
-        </SButton>
-      </template>
     </ChatView>
   </main>
-  <AgendaListModal ref="agendaListModal" />
-  <MemoryListModal ref="memoryListModal" />
 </template>
 
 <style scoped>

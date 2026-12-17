@@ -21,7 +21,7 @@ const createSchema = z.object({
     priority: z.enum(AgendaPriority).optional(),
     schedule: AgendaScheduleSchema.describe(
         "One schedule. For a one-time reminder use absolute with an ISO datetime and explicit timezone offset. "
-        + "For recurring tasks use interval or six-field cron (server timezone). "
+        + "For recurring tasks use a fixed interval. Use window for selected weekdays and local time ranges. "
         + "Set message to the text to deliver at run time. Use action=invoke for scheduled AI work, or omit it for a reminder.",
     ),
 });
@@ -39,6 +39,10 @@ export class AgendaAgentPlugin implements IAgentPlugin {
             description: "Create a scheduled reminder or AI task for the current conversation. "
                 + "Use this when the user explicitly requests a reminder or scheduled task and the timing and content are known, "
                 + "including after the user submits a clarification form. Ask for any missing details. "
+                + "Create one item per distinct reminder or task, not one item per occurrence, weekday, or time range. "
+                + "For weekdays 10:00–12:00 and 14:00–19:00 every 30 minutes, call once with "
+                + 'every={"amount":30,"unit":"minute"} and window={"weekdays":[1,2,3,4,5],"ranges":[{"start":"10:00","end":"12:00"},{"start":"14:00","end":"19:00"}]}. '
+                + "Use the user's time zone when known. If the requested cadence cannot be represented, clarify instead of expanding it into separate items. "
                 + "Confirm creation only after the tool succeeds.",
             schema: createSchema,
             func: async (args: z.infer<typeof createSchema>) => {

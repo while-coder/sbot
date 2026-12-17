@@ -143,7 +143,7 @@ docker compose pull && docker compose up -d   # 升级到最新镜像
 - **Agent 模式** — Single 直接执行，ReAct 递归委派任务
 - **对话压缩** — Token 用量超阈值时自动摘要压缩，保持上下文连续性的同时降低消耗
 - **记忆（Memory）** — 会话空闲后由后台模型提炼持久知识，相关记忆会作为上下文提供给 Agent
-- **定时任务（Agenda）** — 每条任务包含一条指定时刻、固定间隔或 Cron 调度规则，可用于发送提醒或定时执行 AI 指令，并查看触发历史。支持从对话同步定时任务。
+- **定时任务（Agenda）** — 每条任务按指定时刻或固定间隔发送提醒、执行 AI 指令，可查看触发历史。支持从对话同步定时任务。
 - **MCP 工具** — 标准 MCP 协议（stdio/SSE），接入任意 MCP 工具生态；支持全局与 Agent 级独立配置，故障自动重启
 - **多渠道接入** — Web UI、飞书/Lark、Slack、企业微信、微信、钉钉、QQ（官方机器人）、腾讯元宝、OneBot（v11 反向 WebSocket）、小爱音箱、REST API、WebSocket
 - **命令执行** — `exec_command` 运行 Shell 命令和脚本，可在启动时传入标准输入。使用 `write_stdin` 继续读取输出或停止正在运行的命令。

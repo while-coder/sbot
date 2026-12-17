@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, provide } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, provide, defineAsyncComponent } from 'vue'
 import type {
   ChatLabels, SessionItem, AppSettings, CreateSessionOpts,
   StoredMessage, UsageInfo, UsageData, MessageContent, Attachment,
@@ -18,12 +18,17 @@ import TaskPlanPanel from './TaskPlanPanel.vue'
 import ChatArea from './ChatArea.vue'
 import PathPickerModal from './PathPickerModal.vue'
 import WorkbenchPanel from './WorkbenchPanel.vue'
+import AutomationNav from '../automation/AutomationNav.vue'
+import type { AutomationPage } from '../automation/types'
 import { SButton, SInput, SModal, confirm } from '@qingfeng346/ui-kit'
+
+const AutomationWorkspace = defineAsyncComponent(() => import('../automation/AutomationWorkspace.vue'))
 
 const props = withDefaults(defineProps<{
   transport: IChatTransport
   labels?: ChatLabels
   showAttachments?: boolean
+  showAutomation?: boolean
   showWorkbench?: boolean
   showCompactSettings?: boolean
   alwaysCompact?: boolean
@@ -95,6 +100,7 @@ const rootEl        = ref<HTMLElement | null>(null)
 const contentEl     = ref<HTMLElement | null>(null)
 const isCompact     = useCompactProvider(rootEl)
 const sidebarOpen   = ref(false)
+const automationPage = ref<AutomationPage | null>(null)
 const settingsOpen  = ref(false)
 const compactMenuOpen = ref(false)
 const rightPanelOpen  = ref(loadRightPanelOpenState())
@@ -351,9 +357,18 @@ function resetStreamState() {
 // ── Session actions ──
 
 function selectSession(id: string) {
-  if (startingSession.value || activeProfileId.value === id) return
+  if (startingSession.value) return
+  automationPage.value = null
+  if (activeProfileId.value === id) return
   if (isDraft.value) composerKey.value++
   activeProfileId.value = id
+}
+
+function openAutomation(page: AutomationPage) {
+  automationPage.value = page
+  sidebarOpen.value = false
+  settingsOpen.value = false
+  compactMenuOpen.value = false
 }
 
 function setSidebarOpen(open: boolean) {
@@ -653,6 +668,7 @@ async function onRenameSession(id: string, name: string) {
 
 function openNewSession() {
   if (startingSession.value) return
+  automationPage.value = null
   draftOpened = true
   if (!isDraft.value) {
     draftConfig.value = {}
@@ -928,10 +944,10 @@ function saveRightPanelOpenState(open: boolean): void {
           :class="{ 'chatui-compact-title--active': sidebarOpen }"
           :title="L.sessionList"
           @click="toggleSidebar"
-        >{{ activeSession?.name || L.untitledSession }}</button>
+        >{{ automationPage ? L.sessionList : activeSession?.name || L.untitledSession }}</button>
         <div class="chatui-compact-actions">
           <button
-            v-if="taskPlan"
+            v-if="!automationPage && taskPlan"
             type="button"
             class="chatui-compact-action"
             :class="{ 'chatui-compact-action--active': showTaskPlan }"
@@ -945,7 +961,7 @@ function saveRightPanelOpenState(open: boolean): void {
             </svg>
           </button>
           <button
-            v-if="activeProfileId"
+            v-if="!automationPage && activeProfileId"
             class="chatui-compact-action"
             :class="{ 'chatui-compact-action--active': compactMenuOpen }"
             :title="L.sessionActions"
@@ -958,7 +974,7 @@ function saveRightPanelOpenState(open: boolean): void {
             </svg>
           </button>
           <button
-            v-if="activeProfileId && showCompactSettings"
+            v-if="!automationPage && activeProfileId && showCompactSettings"
             class="chatui-compact-action"
             :class="{ 'chatui-compact-action--active': settingsOpen }"
             :title="L.settings"
@@ -972,7 +988,7 @@ function saveRightPanelOpenState(open: boolean): void {
             </svg>
           </button>
           <button
-            v-else-if="activeProfileId && showWorkbench"
+            v-else-if="!automationPage && activeProfileId && showWorkbench"
             type="button"
             class="chatui-compact-action"
             :class="{ 'chatui-compact-action--active': showRightPanel }"
@@ -1030,6 +1046,7 @@ function saveRightPanelOpenState(open: boolean): void {
       <Transition name="chatui-drawer">
         <div v-if="sidebarOpen" class="chatui-compact-popover-backdrop" @click="setSidebarOpen(false)">
           <div class="chatui-compact-popover chatui-session-popover" @click.stop>
+            <AutomationNav v-if="showAutomation" :active="automationPage" @select="openAutomation" />
             <div class="chatui-session-popover-search">
               <svg class="chatui-session-popover-search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
                 <circle cx="7" cy="7" r="4.5"/>
@@ -1053,7 +1070,7 @@ function saveRightPanelOpenState(open: boolean): void {
             </div>
             <SessionBar
               :sessions="filteredSessions"
-              :active-profile-id="activeProfileId"
+              :active-profile-id="automationPage ? null : activeProfileId"
               :highlighted-profile-id="highlightedProfileId"
               :labels="labels"
               :show-header="false"
@@ -1105,7 +1122,7 @@ function saveRightPanelOpenState(open: boolean): void {
     <template v-else>
       <SessionBar
         :sessions="sessions"
-        :active-profile-id="activeProfileId"
+        :active-profile-id="automationPage ? null : activeProfileId"
         :labels="labels"
         :width="sessionBarWidth"
         searchable
@@ -1117,6 +1134,9 @@ function saveRightPanelOpenState(open: boolean): void {
         <template #heading>
           <slot name="session-sidebar-heading" />
         </template>
+        <template v-if="showAutomation" #navigation>
+          <AutomationNav :active="automationPage" @select="openAutomation" />
+        </template>
       </SessionBar>
       <div
         class="chatui-session-resizer"
@@ -1127,12 +1147,17 @@ function saveRightPanelOpenState(open: boolean): void {
 
     <!-- Right panel -->
     <div class="chatui-main">
-      <!-- Config toolbar -->
-
+      <AutomationWorkspace
+        v-if="automationPage"
+        :page="automationPage"
+        :session="activeSession"
+        :settings="settings"
+      />
 
       <!-- Status bar -->
       <StatusBar
         v-if="activeProfileId && !compactMode"
+        v-show="!automationPage"
         :usage="usage"
         :context-window="contextWindow"
         :labels="labels"
@@ -1171,7 +1196,7 @@ function saveRightPanelOpenState(open: boolean): void {
       </StatusBar>
 
       <!-- Chat area + optional right panel -->
-      <div ref="contentEl" class="chatui-content" :class="{ 'chatui-right-panel-resizing': rightPanelResizing }">
+      <div v-show="!automationPage" ref="contentEl" class="chatui-content" :class="{ 'chatui-right-panel-resizing': rightPanelResizing }">
         <ChatArea
           :key="composerKey"
           ref="chatAreaRef"

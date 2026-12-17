@@ -8,6 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./components/*": "./src/components/*",
+    "./automation/locales/*": "./src/automation/locales/*.ts",
+    "./automation/*.vue": "./src/automation/*.vue",
     "./themes/*": "./src/themes/*"
   },
   "dependencies": {
@@ -28,7 +30,8 @@
     "dompurify": "^3.4.10",
     "marked": "catalog:",
     "@qingfeng346/ui-kit": "link:../../../../ui-kit/ui-kit",
-    "vue-codemirror": "^6.1.1"
+    "vue-codemirror": "^6.1.1",
+    "vue-i18n": "^11.4.5"
   },
   "devDependencies": {
     "@types/dompurify": "^3.2.0"

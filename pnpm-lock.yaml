@@ -186,6 +186,9 @@ importers:
       '@tauri-apps/plugin-updater':
         specifier: 2.10.1
         version: 2.10.1
+      vue-i18n:
+        specifier: ^11.4.5
+        version: 11.4.5(vue@3.5.38(typescript@6.0.3))
     devDependencies:
       '@tauri-apps/cli':
         specifier: 'catalog:'
@@ -1026,6 +1029,9 @@ importers:
       vue-codemirror:
         specifier: ^6.1.1
         version: 6.1.1(codemirror@6.0.2)(vue@3.5.38(typescript@6.0.3))
+      vue-i18n:
+        specifier: ^11.4.5
+        version: 11.4.5(vue@3.5.38(typescript@6.0.3))
     devDependencies:
       '@types/dompurify':
         specifier: ^3.2.0

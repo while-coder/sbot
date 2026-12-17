@@ -157,6 +157,25 @@ export interface ChatLabels {
   toolFileDeleted?: string
   toolAgentDispatch?: string
   toolRawArgs?: string
+  toolRawResult?: string
+  toolAgendaCount?: string
+  toolAgendaCreate?: string
+  toolAgendaList?: string
+  toolAgendaCreated?: string
+  toolAgendaExists?: string
+  toolAgendaListed?: string
+  toolAgendaEmpty?: string
+  toolAgendaMore?: string
+  toolAgendaSchedule?: string
+  toolAgendaNext?: string
+  toolAgendaFirst?: string
+  toolAgendaAction?: string
+  toolAgendaLimit?: string
+  toolAgendaInterval?: string
+  toolAgendaInstructions?: string
+  toolAgendaUnits?: Record<'minute' | 'hour' | 'day' | 'week', string>
+  toolAgendaActions?: Record<'notify' | 'notify_and_record' | 'invoke', string>
+  toolAgendaStatuses?: Record<'pending' | 'paused' | 'done' | 'cancelled' | 'expired', string>
   taskPlan?: string
   taskPlanPending?: string
   taskPlanInProgress?: string
@@ -513,6 +532,8 @@ export interface AppSettings {
   savers: Record<string, { name: string }>
   models?: Record<string, { contextWindow?: number }>
   channels?: Record<string, { agent?: string; saver?: string; agenda?: string | null; memory?: string | null }>
+  agendaProfiles?: Record<string, { name?: string }>
+  memoryProfiles?: Record<string, { name?: string }>
 }
 
 // ── Session status (pending state on reconnect) ──

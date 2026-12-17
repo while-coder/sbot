@@ -196,7 +196,7 @@ const messageRows = computed(() => {
       if (status === 'toolPendingApproval') awaitingApproval = true
       if (status === 'toolAskWaiting') awaitingAnswer = true
       if (status === 'toolRunning') running = true
-      const resultDuplicatesDetail = status === 'toolAskAnswered'
+      const resultDuplicatesDetail = presentation.resultInDetail || status === 'toolAskAnswered'
         || (result?.status === 'success' && (detail?.kind === 'plan' || detail?.kind === 'files'))
       const preview = result?.content !== presentation.summary && !resultDuplicatesDetail
         ? toolResultPreviewMap.value.get(call.id)
@@ -322,7 +322,13 @@ function contentCharLen(content?: DisplayContent): number {
                     <pre class="tool-call-args" tabindex="0" :aria-label="L.toolArgs">{{ JSON.stringify(tc.args, null, 2) }}</pre>
                   </component>
                   <p v-else class="tool-call-empty">{{ L.toolNoArgs }}</p>
-                  <div v-if="findToolResult(tc.id)" class="tool-call-result">
+                  <component
+                    :is="presentation.resultInDetail ? 'details' : 'div'"
+                    v-if="findToolResult(tc.id)"
+                    class="tool-call-result"
+                    :class="{ 'tool-call-raw': presentation.resultInDetail }"
+                  >
+                    <summary v-if="presentation.resultInDetail">{{ L.toolRawResult }}</summary>
                     <div class="tool-call-result-top">
                       <template v-if="!isToolRunning(tc.id) && status !== 'toolAskAnswered'">
                         <div class="tool-call-detail-label">{{ L.toolResult }}</div>
@@ -341,12 +347,12 @@ function contentCharLen(content?: DisplayContent): number {
                       <div v-if="getContentParts(findToolResult(tc.id)!.message.content).length" class="tool-call-output"
                         :class="{ 'tool-call-terminal': presentation.detail?.kind === 'command' }" role="group" tabindex="0" :aria-label="L.toolResult">
                         <ContentParts :content="findToolResult(tc.id)!.message.content"
-                          :plain="presentation.detail?.kind === 'command'" text-class="md-content tool-result-content"
+                          :plain="presentation.resultInDetail || presentation.detail?.kind === 'command'" text-class="md-content tool-result-content"
                           @open-image="openLightbox" />
                       </div>
                       <p v-else class="tool-call-empty">{{ L.toolEmptyResult }}</p>
                     </template>
-                  </div>
+                  </component>
                 </div>
               </div>
             </details>

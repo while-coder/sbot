@@ -1,4 +1,6 @@
 import { createApp } from 'vue'
+import { createI18n } from 'vue-i18n'
+import automation from '@sbot/chat-ui/automation/locales/zh'
 import App from './App.vue'
 import './styles/app.css'
 import { initTheme } from './theme/theme'
@@ -19,6 +21,16 @@ initTheme()
 initMenuBridge()
 
 const app = createApp(App)
+app.use(createI18n({
+  legacy: false,
+  locale: 'zh',
+  messages: {
+    zh: {
+      ...automation,
+      common: { cancel: '取消', save: '保存', refresh: '刷新', loading: '加载中…' },
+    },
+  },
+}))
 app.config.errorHandler = (error, _instance, info) => {
   console.error('[desktop] Vue error:', info, error)
 }

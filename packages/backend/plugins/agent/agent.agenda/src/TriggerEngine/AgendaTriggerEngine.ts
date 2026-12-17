@@ -1,5 +1,5 @@
 import { SessionDeliveryMode, TimeUtils, formatError, type ILogger } from "scorpio.ai";
-import { AgendaStatus, AgendaTriggerKind, type AgendaItem, type AgendaSchedule } from "../types";
+import { AgendaStatus, AgendaTriggerKind, isAgendaTriggerKind, type AgendaItem, type AgendaSchedule } from "../types";
 import { computeNextAfterFire, DEFAULT_GRACE_MS } from "../time";
 import type { IAgendaStore } from "../Storage/IAgendaStore";
 import type { IAgendaTriggerEngine } from "./IAgendaTriggerEngine";
@@ -17,7 +17,7 @@ const ABSOLUTE_RETRY_DEADLINE_MS = 30 * 60 * 1000;
 const BUSY_RETRY_MS = 1000;
 
 function isScheduled(item: AgendaItem | null): item is AgendaItem {
-    return item?.status === AgendaStatus.Pending && item.schedule.enabled;
+    return item?.status === AgendaStatus.Pending && item.schedule.enabled && isAgendaTriggerKind(item.schedule.kind);
 }
 
 export class AgendaTriggerEngine implements IAgendaTriggerEngine {
@@ -66,7 +66,8 @@ export class AgendaTriggerEngine implements IAgendaTriggerEngine {
             const schedule = item.schedule;
             let nextFireAt = schedule.nextFireAt;
             const now = Date.now();
-            if (nextFireAt == null || nextFireAt <= now - DEFAULT_GRACE_MS) {
+            const grace = schedule.window ? TimeUtils.MINUTE_MS : DEFAULT_GRACE_MS;
+            if (nextFireAt == null || nextFireAt <= now - grace) {
                 nextFireAt = computeNextAfterFire(schedule, now);
                 if (nextFireAt == null) {
                     await this.expire(item, now);
@@ -99,6 +100,10 @@ export class AgendaTriggerEngine implements IAgendaTriggerEngine {
                 this.schedule(itemId, scheduledAt);
                 return;
             }
+            if (item.schedule.window && firedAt - scheduledAt >= TimeUtils.MINUTE_MS) {
+                await this.reload(itemId);
+                return;
+            }
 
             const delivered = await this.dispatch(item, scheduledAt, firedAt);
             await this.store.runExclusive(async () => {
@@ -122,6 +127,7 @@ export class AgendaTriggerEngine implements IAgendaTriggerEngine {
         const ran = await this.executor.execute(itemId, async () => {
             const item = await this.store.findItem(itemId);
             if (!item) throw new Error(`Agenda item ${itemId} not found`);
+            if (!isAgendaTriggerKind(item.schedule.kind)) throw new Error("Unsupported schedule kind");
             const now = Date.now();
             ok = await this.dispatch(item, now, now);
         });

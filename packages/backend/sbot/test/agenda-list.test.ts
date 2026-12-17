@@ -55,6 +55,11 @@ test("agenda_list filters by current session and status before applying the limi
         assert.equal(pending.hasMore, false);
         const completed = JSON.parse(await list.invoke({ status: AgendaStatus.Done }));
         assert.deepEqual(completed.items.map((item: { id: number }) => item.id), [done]);
+
+        const pausedFirst = await create("Paused before active task", sessionId, 1);
+        await service.pause(pausedFirst);
+        const active = await service.list({ channelSessionId: sessionId, enabled: true, limit: 1 });
+        assert.deepEqual(active.map(item => item.id), [first]);
     } finally {
         await saver.dispose();
         store.dispose();
