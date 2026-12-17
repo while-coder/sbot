@@ -1,7 +1,7 @@
 {
   "name": "scorpio.saver.file",
   "version": "0.0.1",
-  "description": "JSON file provider for scorpio.saver",
+  "description": "JSON metadata and JSONL conversation provider for scorpio.saver",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {

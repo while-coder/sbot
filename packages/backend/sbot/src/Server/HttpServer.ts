@@ -6,6 +6,7 @@ import { LoggerService, log4js } from '../Core/LoggerService';
 import { database } from '../Core/Database';
 import { agendaStorePool, agendaTriggerEnginePool } from '../Agenda';
 import { runtimeActivity } from 'scorpio.ai';
+import { CodexCliService } from '../Agent/CodexCliService';
 import { channelManager } from '../Channel/ChannelManager';
 import { WEB_CHANNEL_ID } from '@sbot/shared';
 import { webService } from '../Channel/web/WebService';
@@ -47,6 +48,7 @@ class HttpServer {
                 ? new Promise<void>((resolve, reject) => this.server!.close(err => err ? reject(err) : resolve()))
                 : Promise.resolve();
             await runtimeActivity.waitForIdle();
+            await CodexCliService.closeAll();
             agendaStorePool.disposeAll();
             await channelManager.dispose();
             ptyService.dispose();

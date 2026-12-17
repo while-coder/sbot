@@ -4,7 +4,8 @@
 /.sbot
 dev-dist
 tsconfig.tsbuildinfo
-/packages/apps/desktop/dist/
+debug/
+dist/
 /.codegraph
 
 # Secrets — never commit (release.jks, keystore.properties, tauri-updater.key, etc.)

@@ -118,7 +118,7 @@ export class CodexAppServer {
     }
 
     async *notifications(): AsyncGenerator<CodexEvent> {
-        for await (const event of this.events) yield event as CodexEvent;
+        for await (const event of this.events.iterator({ destroyOnReturn: false })) yield event as CodexEvent;
     }
 
     async close(): Promise<void> {

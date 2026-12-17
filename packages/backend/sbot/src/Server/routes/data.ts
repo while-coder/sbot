@@ -1,5 +1,6 @@
 import express, { Request } from 'express';
-import { listThreadIds, IAgentSaverService, displayMessageAttachments, type StoredMessage } from 'scorpio.ai';
+import { statSync } from 'node:fs';
+import { listSubDirs, IAgentSaverService, displayMessageAttachments, type StoredMessage } from 'scorpio.ai';
 import { saverProviderRegistry } from 'scorpio.saver';
 import { config } from '../../Core/Config';
 import { SaverPool } from '../../Agent/SaverPool';
@@ -55,13 +56,11 @@ export class DataRoutes {
         return row;
     }
 
-    /** 返回 saver 线程的定位信息（saverId/threadId/存储文件路径），供前端查找原始文件 */
+    /** 返回 saver 线程的定位信息，供前端查找原始文件或目录 */
     private async getSaverInfo(saverId: string, threadId: string) {
         const saverConfig = config.getSaver(saverId);
         const provider = saverProviderRegistry.get(saverConfig?.type ?? '');
-        const storagePath = provider?.fileExtension
-            ? config.getSaverDBPath(saverId, threadId, provider.fileExtension)
-            : undefined;
+        const storagePath = config.getSaverStoragePath(saverId, threadId, provider);
         return { saverId, saverType: saverConfig?.type, threadId, storagePath };
     }
 
@@ -89,9 +88,17 @@ export class DataRoutes {
 
     register(app: express.Application, _ctx: RouteContext): void {
         // ── Savers / Threads ──
-        app.get('/api/savers/:saverId/threads', api(async req =>
-            listThreadIds(config.getSaverDir(req.params.saverId as string), ".db", ".json")
-        ));
+        app.get('/api/savers/:saverId/threads', api(async req => {
+            const saverId = req.params.saverId as string;
+            const provider = saverProviderRegistry.get(config.getSaver(saverId)?.type ?? '');
+            if (!provider?.directoryName && !provider?.fileExtension) return [];
+            return listSubDirs(config.getSaverDir(saverId)).filter(threadId => {
+                const storagePath = config.getSaverStoragePath(saverId, threadId, provider);
+                if (!storagePath) return false;
+                const stat = statSync(storagePath, { throwIfNoEntry: false });
+                return provider.directoryName ? stat?.isDirectory() : stat?.isFile();
+            });
+        }));
 
         this.registerSaverThreadRoutes(app, '/api/savers/:saverId/threads/:threadId', req => ({
             saverId: req.params.saverId as string,

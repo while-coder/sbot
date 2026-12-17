@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 import path from "node:path";
 import {
     AgentCancelledError, AgentServiceBase, MessageRole, ToolApproval,
@@ -63,7 +64,28 @@ function activity(item: CodexEvent["params"]): { name: string; args: Record<stri
     }
 }
 
+interface CodexConnection {
+    server: CodexAppServer;
+    idleTimer?: ReturnType<typeof setTimeout>;
+}
+
 export class CodexCliService extends AgentServiceBase {
+    private static readonly connections = new Map<string, CodexConnection>();
+    private static readonly idleTimeoutMs = 5 * 60_000;
+
+    static async closeAll(): Promise<void> {
+        await Promise.all([...this.connections].map(([threadId, connection]) => this.closeConnection(threadId, connection)));
+    }
+
+    private static async closeConnection(threadId: string, connection: CodexConnection): Promise<void> {
+        clearTimeout(connection.idleTimer);
+        try {
+            await connection.server.close();
+        } finally {
+            if (this.connections.get(threadId) === connection) this.connections.delete(threadId);
+        }
+    }
+
     override get supportsSteering(): boolean { return true; }
 
     private readonly cwd: string;
@@ -89,6 +111,9 @@ export class CodexCliService extends AgentServiceBase {
         let final: ChatMessage | undefined;
         let latest: ChatMessage | undefined;
         let server: CodexAppServer | undefined;
+        let connection: CodexConnection | undefined;
+        let connectionKey: string | undefined;
+        let turnCompleted = false;
         let threadId: string | undefined;
         let turnId: string | undefined;
         let stopping: Promise<void> | undefined;
@@ -116,16 +141,44 @@ export class CodexCliService extends AgentServiceBase {
             const savedThread = await this.saverService.getMetadata(this.threadKey);
             // Some savers clear messages while retaining metadata.
             const previous = savedThread && (await this.saverService.getMessages()).length ? savedThread : undefined;
+            const existing = savedThread ? CodexCliService.connections.get(savedThread) : undefined;
+            if (savedThread && existing) {
+                if (!existing.idleTimer) throw new Error("This Codex conversation is busy.");
+                clearTimeout(existing.idleTimer);
+                existing.idleTimer = undefined;
+                if (!previous || existing.server.signal.aborted) {
+                    await CodexCliService.closeConnection(savedThread, existing);
+                } else {
+                    connection = existing;
+                    connectionKey = previous;
+                    server = existing.server;
+                    threadId = previous;
+                    signal?.addEventListener("abort", cancel, { once: true });
+                }
+            }
             await this.saverService.pushMessage(human);
             if (signal?.aborted) throw new AgentCancelledError();
-            server = this.openServer(this.cwd);
-            signal?.addEventListener("abort", cancel, { once: true });
-            await server.initialize();
-            const started = previous
-                ? await server.request("thread/resume", { threadId: previous, cwd: this.cwd, excludeTurns: true })
-                : await server.request("thread/start", { cwd: this.cwd });
-            threadId = started.thread?.id;
-            if (typeof threadId !== "string" || (previous && threadId !== previous)) throw new Error("Codex did not open the expected thread.");
+            if (!server) {
+                if (previous && CodexCliService.connections.has(previous)) throw new Error("This Codex conversation is busy.");
+                server = this.openServer(this.cwd);
+                connection = { server };
+                if (previous) {
+                    connectionKey = previous;
+                    CodexCliService.connections.set(previous, connection);
+                }
+                signal?.addEventListener("abort", cancel, { once: true });
+                await server.initialize();
+                const started = previous
+                    ? await this.resumeThread(server, previous, signal)
+                    : await server.request("thread/start", { cwd: this.cwd });
+                threadId = started.thread?.id;
+                if (typeof threadId !== "string" || (previous && threadId !== previous)) throw new Error("Codex did not open the expected thread.");
+                if (!previous) {
+                    connectionKey = threadId;
+                    CodexCliService.connections.set(threadId, connection);
+                }
+            }
+            if (!threadId) throw new Error("Codex did not return a thread ID.");
             if (signal?.aborted) throw new AgentCancelledError();
             const turn = await server.request("turn/start", { threadId, input });
             turnId = turn.turn?.id;
@@ -187,6 +240,7 @@ export class CodexCliService extends AgentServiceBase {
                     await publish({ role: MessageRole.AI, content: "", tool_calls: [{ id, name: "update_plan", args: { plan } }] });
                     await finishActivity(id, JSON.stringify({ plan }), "success");
                 } else if (event.method === "turn/completed" && params.turn?.id === turnId) {
+                    turnCompleted = true;
                     if (params.turn.status === "interrupted") throw new AgentCancelledError();
                     if (params.turn.status !== "completed") {
                         throw new Error(params.turn.error?.message || `Codex turn ended with status ${params.turn.status}.`);
@@ -205,10 +259,40 @@ export class CodexCliService extends AgentServiceBase {
             callback.steering?.close();
             signal?.removeEventListener("abort", cancel);
             await steeringDone;
-            if (stopping) await stopping;
-            else await server?.close();
             for (const id of running) {
                 await finishActivity(id, "Codex turn ended before this operation completed.", "error").catch(() => {});
+            }
+            if (connection && connectionKey) {
+                const key = connectionKey;
+                const current = connection;
+                if (turnCompleted && !signal?.aborted && !current.server.signal.aborted) {
+                    current.idleTimer = setTimeout(() => {
+                        current.idleTimer = undefined;
+                        void CodexCliService.closeConnection(key, current);
+                    }, CodexCliService.idleTimeoutMs);
+                    current.idleTimer.unref();
+                } else {
+                    if (stopping) await stopping;
+                    await CodexCliService.closeConnection(key, current);
+                }
+            } else if (stopping) await stopping;
+            else await server?.close();
+        }
+    }
+
+    private async resumeThread(server: CodexAppServer, threadId: string, signal?: AbortSignal) {
+        const retryDelays = [250, 500, 1_000, 2_000];
+        for (let attempt = 0; ; attempt++) {
+            if (signal?.aborted) throw new AgentCancelledError();
+            try {
+                return await server.request("thread/resume", { threadId, cwd: this.cwd, excludeTurns: true });
+            } catch (error) {
+                if (!(error instanceof Error) || error.message !== `thread ${threadId} already has an active writer`) throw error;
+                const retryDelay = retryDelays[attempt];
+                if (retryDelay === undefined) {
+                    throw new Error("Codex could not reopen this conversation because its writer is still active. If another Codex client has it open, close it and retry.", { cause: error });
+                }
+                await delay(retryDelay, undefined, { signal });
             }
         }
     }

@@ -8,7 +8,7 @@ export function registerFileSaverProvider(registry: SaverProviderRegistry = save
         type: FILE_SAVER_TYPE,
         label: "File",
         pooled: true,
-        fileExtension: ".json",
+        directoryName: "saver",
         create: ({ storagePath, loggerService }) => {
             if (!storagePath) throw new Error("File saver requires a storage path");
             return new AgentFileSaver(storagePath, loggerService);

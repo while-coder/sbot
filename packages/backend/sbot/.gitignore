@@ -1,3 +1,6 @@
+/node_modules/
+/debug/
+/webui/
 *.db
 *.db-*
 *.sqlite

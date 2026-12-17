@@ -2,6 +2,7 @@ import os from "os";
 import path from "path";
 import fs from "fs";
 import type { ModelConfig, MCPServers, IModelService, AgentSubNode } from "scorpio.ai";
+import type { SaverProviderDefinition } from "scorpio.saver";
 import { ModelProvider, ModelServiceFactory } from "scorpio.ai";
 import type { ChannelDefaults } from "@sbot/shared";
 import { registerBuiltInLlmProviders } from "./LlmProviders";
@@ -611,6 +612,15 @@ class Config {
 
   getSaverDBPath(saverId: string, threadId: string, ext: string): string {
     return path.join(this.getSaverThreadDir(saverId, threadId), `saver${ext}`)
+  }
+
+  getSaverStoragePath(saverId: string, threadId: string, provider?: SaverProviderDefinition): string | undefined {
+    if (provider?.directoryName) {
+      return path.join(this.getSaverThreadDir(saverId, threadId), provider.directoryName);
+    }
+    if (provider?.fileExtension) {
+      return this.getSaverDBPath(saverId, threadId, provider.fileExtension);
+    }
   }
 }
 

@@ -15,7 +15,7 @@ export interface PooledSaver {
 }
 
 interface PoolEntry {
-    instance: IAgentSaverService;
+    instance: Promise<IAgentSaverService>;
     refCount: number;
     poolKey: string;
 }
@@ -42,9 +42,7 @@ export class SaverPool {
             throw new Error(`Saver provider is not registered: ${saverConfig.type}`);
         }
 
-        const storagePath = provider.fileExtension
-            ? config.getSaverDBPath(saverId, threadId, provider.fileExtension)
-            : undefined;
+        const storagePath = config.getSaverStoragePath(saverId, threadId, provider);
         const context: SaverCreateContext = {
             saverId,
             threadId,
@@ -68,13 +66,18 @@ export class SaverPool {
         const existing = this.pool.get(poolKey);
         if (existing) {
             existing.refCount++;
-            return this.makeHandle(existing);
+            return this.makeHandle(existing, await existing.instance);
         }
 
-        const instance = await provider.create(context);
+        const instance = Promise.resolve().then(() => provider.create(context));
         const entry: PoolEntry = { instance, refCount: 1, poolKey };
         this.pool.set(poolKey, entry);
-        return this.makeHandle(entry);
+        try {
+            return this.makeHandle(entry, await instance);
+        } catch (error) {
+            if (this.pool.get(poolKey) === entry) this.pool.delete(poolKey);
+            throw error;
+        }
     }
 
     async acquireByDBSessionId(dbSessionId: number | string): Promise<PooledSaver> {
@@ -87,17 +90,18 @@ export class SaverPool {
         return this.acquire(saverId, threadId);
     }
 
-    private makeHandle(entry: PoolEntry): PooledSaver {
+    private makeHandle(entry: PoolEntry, saver: IAgentSaverService): PooledSaver {
         let released = false;
         return {
-            saver: entry.instance,
+            saver,
             release: async () => {
                 if (released) return;
                 released = true;
                 entry.refCount--;
                 if (entry.refCount <= 0) {
+                    if (this.pool.get(entry.poolKey) !== entry) return;
                     this.pool.delete(entry.poolKey);
-                    await entry.instance.dispose().catch(e => {
+                    await saver.dispose().catch(e => {
                         logger.warn(`Failed to dispose saver ${entry.poolKey}: ${e?.message ?? e}`);
                     });
                 }
@@ -108,7 +112,7 @@ export class SaverPool {
     async disposeAll(): Promise<void> {
         const entries = [...this.pool.values()];
         this.pool.clear();
-        await Promise.allSettled(entries.map(e => e.instance.dispose()));
+        await Promise.allSettled(entries.map(async entry => (await entry.instance).dispose()));
         if (entries.length) logger.info(`Disposed ${entries.length} pooled saver(s)`);
     }
 }

@@ -25,6 +25,7 @@ export interface SaverProviderDefinition {
     label: string;
     pooled: boolean;
     fileExtension?: string;
+    directoryName?: string;
     create(context: SaverCreateContext): IAgentSaverService | Promise<IAgentSaverService>;
     getPoolKey?(context: SaverCreateContext): string;
 }
@@ -34,6 +35,7 @@ export interface SaverProviderMetadata {
     label: string;
     pooled: boolean;
     fileExtension?: string;
+    directoryName?: string;
 }
 
 export class SaverProviderRegistry {
@@ -51,11 +53,12 @@ export class SaverProviderRegistry {
     }
 
     list(): SaverProviderMetadata[] {
-        return [...this.providers.values()].map(({ type, label, pooled, fileExtension }) => ({
+        return [...this.providers.values()].map(({ type, label, pooled, fileExtension, directoryName }) => ({
             type,
             label,
             pooled,
             fileExtension,
+            directoryName,
         }));
     }
 }

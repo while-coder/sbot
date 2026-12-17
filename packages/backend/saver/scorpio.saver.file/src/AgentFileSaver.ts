@@ -1,269 +1,311 @@
-import { readFile, writeFile, unlink, mkdir, rename } from "fs/promises";
+import { appendFile, mkdir, readFile, rename, rmdir, truncate, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "fs";
-import { dirname } from "path";
+import { join } from "node:path";
 import {
-    IAgentSaverService,
-    ChatMessage,
-    StoredMessage,
-    NewStoredMessage,
-    ChatMessageOptions,
     MessageKind,
+    formatSaverError,
+    type IAgentSaverService,
+    type ChatMessage,
+    type StoredMessage,
+    type NewStoredMessage,
+    type ChatMessageOptions,
+    type SaverLogger,
+    type SaverLoggerService,
 } from "scorpio.saver";
-import { formatSaverError, type SaverLogger, type SaverLoggerService } from "scorpio.saver";
 
-interface TaskEntry {
-    messages: StoredMessage[];
+interface ThreadInfo {
     metadata: Record<string, string>;
 }
 
-interface ThreadFile {
+type MessageScope = { type: "think" | "task"; id: string };
+
+interface MessageEntry {
+    type: "message";
+    scope?: MessageScope;
+    message: StoredMessage;
+    compactedIds?: number[];
+}
+
+interface TaskMetadataEntry {
+    type: "taskMetadata";
+    taskId: string;
+    key: string;
+    value: string;
+}
+
+type TranscriptEntry = MessageEntry | TaskMetadataEntry | { type: "nextId"; nextId: number };
+
+interface Transcript {
     messages: StoredMessage[];
-    thinks: Record<string, StoredMessage[]>;
-    tasks: Record<string, TaskEntry>;
-    metadata: Record<string, string>;
+    thinks: Map<string, StoredMessage[]>;
+    tasks: Map<string, StoredMessage[]>;
+    taskMetadata: Map<string, Map<string, string>>;
     nextId: number;
+    completeBytes?: number;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// AgentFileSaver
-// 直接读写指定的 JSON 文件，存储格式为 StoredMessage[]
-// ─────────────────────────────────────────────────────────────────────────────
+async function ignoreMissing<T>(operation: Promise<T>): Promise<T | undefined> {
+    try {
+        return await operation;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+}
+
+async function replaceFile(path: string, content: string): Promise<void> {
+    const temporaryPath = `${path}.${randomUUID()}.tmp`;
+    try {
+        await writeFile(temporaryPath, content, "utf8");
+        await rename(temporaryPath, path);
+    } catch (error) {
+        await unlink(temporaryPath).catch(() => {});
+        throw error;
+    }
+}
 
 export class AgentFileSaver implements IAgentSaverService {
-    private logger?: SaverLogger;
-    private readonly filePath: string;
-    private cache?: ThreadFile;
-    private writeQueue = Promise.resolve();
+    private readonly logger?: SaverLogger;
+    private readonly infoPath: string;
+    private readonly transcriptPath: string;
+    private info?: ThreadInfo;
+    private infoExists = false;
+    private transcript?: Transcript;
+    private queue = Promise.resolve();
 
-    constructor(
-        filePath: string,
-        loggerService?: SaverLoggerService
-    ) {
-        this.filePath = filePath;
+    constructor(private readonly directory: string, loggerService?: SaverLoggerService) {
+        this.infoPath = join(directory, "info.json");
+        this.transcriptPath = join(directory, "messages.jsonl");
         this.logger = loggerService?.getLogger("AgentFileSaver");
     }
 
-    private async getFile(): Promise<ThreadFile> {
-        if (this.cache) return this.cache;
+    private run<T>(operation: () => Promise<T>): Promise<T> {
+        const result = this.queue.then(operation);
+        this.queue = result.then(() => {}, () => {});
+        return result;
+    }
+
+    private async loadInfo(): Promise<ThreadInfo> {
+        if (this.info) return this.info;
+        const content = await ignoreMissing(readFile(this.infoPath, "utf8"));
+        this.info = content === undefined ? { metadata: {} } : JSON.parse(content) as ThreadInfo;
+        this.infoExists = content !== undefined;
+        return this.info;
+    }
+
+    private async saveInfo(info: ThreadInfo): Promise<void> {
+        await mkdir(this.directory, { recursive: true });
+        await replaceFile(this.infoPath, JSON.stringify(info, null, 2) + "\n");
+        this.info = info;
+        this.infoExists = true;
+    }
+
+    private async loadTranscript(): Promise<Transcript> {
+        if (this.transcript) return this.transcript;
+        const transcript: Transcript = {
+            messages: [],
+            thinks: new Map(),
+            tasks: new Map(),
+            taskMetadata: new Map(),
+            nextId: 1,
+        };
+        const content = await ignoreMissing(readFile(this.transcriptPath));
+        if (content) {
+            // An interrupted append can leave an incomplete last line.
+            const completeBytes = content.lastIndexOf(0x0a) + 1;
+            for (const line of content.toString("utf8", 0, completeBytes).split("\n")) {
+                if (line.trim()) this.applyEntry(transcript, JSON.parse(line) as TranscriptEntry);
+            }
+            if (completeBytes !== content.length) transcript.completeBytes = completeBytes;
+        }
+        this.transcript = transcript;
+        return transcript;
+    }
+
+    private applyEntry(transcript: Transcript, entry: TranscriptEntry): void {
+        switch (entry.type) {
+            case "message": {
+                const { scope, message, compactedIds } = entry;
+                let messages = transcript.messages;
+                if (scope) {
+                    const streams = scope.type === "think" ? transcript.thinks : transcript.tasks;
+                    messages = streams.get(scope.id) ?? [];
+                    streams.set(scope.id, messages);
+                }
+                if (compactedIds?.length) {
+                    const ids = new Set(compactedIds);
+                    for (const record of messages) {
+                        if (ids.has(record.id)) record.kind = MessageKind.Archive;
+                    }
+                }
+                messages.push(message);
+                transcript.nextId = Math.max(transcript.nextId, message.id + 1);
+                break;
+            }
+            case "taskMetadata": {
+                const metadata = transcript.taskMetadata.get(entry.taskId) ?? new Map<string, string>();
+                metadata.set(entry.key, entry.value);
+                transcript.taskMetadata.set(entry.taskId, metadata);
+                break;
+            }
+            case "nextId":
+                transcript.nextId = Math.max(transcript.nextId, entry.nextId);
+                break;
+            default:
+                throw new Error("Unknown file saver transcript entry");
+        }
+    }
+
+    private async appendEntry(transcript: Transcript, entry: TranscriptEntry): Promise<void> {
+        const line = JSON.stringify(entry) + "\n";
+        if (!this.infoExists) {
+            const info = await this.loadInfo();
+            if (!this.infoExists) await this.saveInfo(info);
+        }
         try {
-            if (!existsSync(this.filePath)) {
-                this.cache = { messages: [], thinks: {}, tasks: {}, metadata: {}, nextId: 1 };
-            } else {
-                const content = await readFile(this.filePath, "utf-8");
-                this.cache = JSON.parse(content) as ThreadFile;
-                if (!this.cache.messages) this.cache.messages = [];
-                if (!this.cache.thinks) this.cache.thinks = {};
-                if (!this.cache.tasks) this.cache.tasks = {};
-                if (!this.cache.metadata) this.cache.metadata = {};
-                if (!this.cache.nextId) this.cache.nextId = 1;
-                let nextId = this.cache.nextId;
-                const now = Math.floor(Date.now() / 1000);
-                for (const m of this.cache.messages) {
-                    if (m.id == null) m.id = nextId++;
-                    else nextId = Math.max(nextId, m.id + 1);
-                    if (m.createdAt == null) m.createdAt = now;
-                    if (!m.kind) m.kind = MessageKind.Normal;
-                }
-                this.cache.nextId = nextId;
-                for (const items of Object.values(this.cache.thinks)) {
-                    for (const m of items) {
-                        if (m.id == null) m.id = nextId++;
-                        else nextId = Math.max(nextId, m.id + 1);
-                        if (m.createdAt == null) m.createdAt = now;
-                        if (!m.kind) m.kind = MessageKind.Normal;
-                    }
-                }
-                this.cache.nextId = nextId;
-                for (const entry of Object.values(this.cache.tasks)) {
-                    if (!entry.messages) entry.messages = [];
-                    if (!entry.metadata) entry.metadata = {};
-                    for (const m of entry.messages) {
-                        if (m.id == null) m.id = nextId++;
-                        else nextId = Math.max(nextId, m.id + 1);
-                        if (m.createdAt == null) m.createdAt = now;
-                        if (!m.kind) m.kind = MessageKind.Normal;
-                    }
-                }
-                this.cache.nextId = nextId;
+            if (transcript.completeBytes !== undefined) {
+                await truncate(this.transcriptPath, transcript.completeBytes);
+                transcript.completeBytes = undefined;
             }
-        } catch (error: any) {
-            this.logger?.warn(`读取文件失败: ${formatSaverError(error, true)}`);
-            this.cache = { messages: [], thinks: {}, tasks: {}, metadata: {}, nextId: 1 };
+            await appendFile(this.transcriptPath, line, "utf8");
+        } catch (error) {
+            this.transcript = undefined;
+            throw error;
         }
-        return this.cache!;
+        this.applyEntry(transcript, entry);
     }
 
-    private getOrCreateTask(file: ThreadFile, taskId: string): TaskEntry {
-        let entry = file.tasks[taskId];
-        if (!entry) {
-            entry = { messages: [], metadata: {} };
-            file.tasks[taskId] = entry;
-        }
-        return entry;
-    }
-
-    private async writeThreadFile(file: ThreadFile): Promise<void> {
-        const snapshot = JSON.stringify(file, null, 2);
-        const write = this.writeQueue.then(async () => {
-            const dir = dirname(this.filePath);
-            if (!existsSync(dir)) await mkdir(dir, { recursive: true });
-            const temporaryPath = `${this.filePath}.${randomUUID()}.tmp`;
-            try {
-                await writeFile(temporaryPath, snapshot, "utf-8");
-                await rename(temporaryPath, this.filePath);
-            } catch (error) {
-                await unlink(temporaryPath).catch(() => {});
-                throw error;
-            }
+    private saveMessage(message: NewStoredMessage, scope?: MessageScope, compactedIds?: number[]): Promise<void> {
+        return this.run(async () => {
+            const transcript = await this.loadTranscript();
+            await this.appendEntry(transcript, {
+                type: "message",
+                scope,
+                message: { ...message, id: transcript.nextId, createdAt: Math.floor(Date.now() / 1000) },
+                compactedIds,
+            });
         });
-        this.writeQueue = write.catch(() => {});
-        await write;
+    }
+
+    private visibleMessages(messages: StoredMessage[], includeAll: boolean): StoredMessage[] {
+        return includeAll ? [...messages] : messages.filter(message => message.kind === MessageKind.Normal);
     }
 
     async pushMessage(message: ChatMessage, options?: ChatMessageOptions): Promise<void> {
-        const file = await this.getFile();
-        const id = file.nextId;
-        file.nextId = id + 1;
-        file.messages.push({
-            id,
+        await this.saveMessage({
             message,
-            createdAt: Math.floor(Date.now() / 1000),
             thinkId: options?.thinkId,
             taskId: options?.taskId,
             kind: options?.kind ?? MessageKind.Normal,
         });
-        await this.writeThreadFile(file);
     }
 
     async getAllMessages(includeAll = false): Promise<StoredMessage[]> {
-        const file = await this.getFile();
-        return includeAll
-            ? [...file.messages]
-            : file.messages.filter(m => m.kind === MessageKind.Normal);
+        return this.run(async () => this.visibleMessages((await this.loadTranscript()).messages, includeAll));
     }
 
     async getMessages(): Promise<ChatMessage[]> {
-        return (await this.getAllMessages()).map((r) => r.message);
+        return (await this.getAllMessages()).map(record => record.message);
     }
 
     async applyCompaction(compactedIds: number[], summary: NewStoredMessage): Promise<void> {
-        if (compactedIds.length === 0) return;
-        const file = await this.getFile();
-        const set = new Set(compactedIds);
-        for (const m of file.messages) {
-            if (set.has(m.id)) m.kind = MessageKind.Archive;
-        }
-        const id = file.nextId;
-        file.nextId = id + 1;
-        file.messages.push({
-            ...summary,
-            id,
-            createdAt: Math.floor(Date.now() / 1000),
-        });
-        await this.writeThreadFile(file);
+        if (compactedIds.length) await this.saveMessage(summary, undefined, compactedIds);
     }
 
     async clearMessages(): Promise<void> {
-        await this.writeQueue;
-        this.cache = undefined;
-        if (existsSync(this.filePath)) {
-            await unlink(this.filePath);
-        }
+        await this.run(async () => {
+            const retired = `${this.directory}.${randomUUID()}.tmp`;
+            await ignoreMissing(rename(this.directory, retired));
+            this.info = undefined;
+            this.infoExists = false;
+            this.transcript = undefined;
+            try {
+                await ignoreMissing(unlink(join(retired, "info.json")));
+                await ignoreMissing(unlink(join(retired, "messages.jsonl")));
+                await ignoreMissing(rmdir(retired));
+            } catch (error) {
+                this.logger?.warn(`Failed to remove cleared saver at ${retired}: ${formatSaverError(error)}`);
+            }
+        });
     }
 
     async getThink(thinkId: string): Promise<StoredMessage[]> {
-        return (await this.getFile()).thinks[thinkId] ?? [];
+        return this.run(async () => [...((await this.loadTranscript()).thinks.get(thinkId) ?? [])]);
     }
 
     async pushThinkMessage(thinkId: string, message: ChatMessage, options?: ChatMessageOptions): Promise<void> {
-        const file = await this.getFile();
-        const existing = file.thinks[thinkId] ?? [];
-        const id = file.nextId;
-        file.nextId = id + 1;
-        existing.push({
-            id,
-            message,
-            createdAt: Math.floor(Date.now() / 1000),
-            thinkId: options?.thinkId,
-            kind: options?.kind ?? MessageKind.Normal,
-        });
-        file.thinks[thinkId] = existing;
-        await this.writeThreadFile(file);
+        await this.saveMessage(
+            { message, thinkId: options?.thinkId, kind: options?.kind ?? MessageKind.Normal },
+            { type: "think", id: thinkId },
+        );
     }
 
     async getMetadata(key: string): Promise<string | undefined> {
-        return (await this.getFile()).metadata[key];
+        return this.run(async () => {
+            const { metadata } = await this.loadInfo();
+            return Object.hasOwn(metadata, key) ? metadata[key] : undefined;
+        });
     }
 
     async setMetadata(key: string, value: string): Promise<void> {
-        const file = await this.getFile();
-        file.metadata[key] = value;
-        await this.writeThreadFile(file);
+        await this.run(async () => {
+            const { metadata } = await this.loadInfo();
+            await this.saveInfo({ metadata: { ...metadata, [key]: value } });
+        });
     }
 
-    // --- Task scope ---
-
     async getTaskMessages(taskId: string, includeAll = false): Promise<StoredMessage[]> {
-        const file = await this.getFile();
-        const entry = file.tasks[taskId];
-        if (!entry) return [];
-        return includeAll
-            ? [...entry.messages]
-            : entry.messages.filter(m => m.kind === MessageKind.Normal);
+        return this.run(async () => this.visibleMessages((await this.loadTranscript()).tasks.get(taskId) ?? [], includeAll));
     }
 
     async pushTaskMessage(taskId: string, message: ChatMessage, options?: ChatMessageOptions): Promise<void> {
-        const file = await this.getFile();
-        const entry = this.getOrCreateTask(file, taskId);
-        const id = file.nextId;
-        file.nextId = id + 1;
-        entry.messages.push({
-            id,
-            message,
-            createdAt: Math.floor(Date.now() / 1000),
-            thinkId: options?.thinkId,
-            kind: options?.kind ?? MessageKind.Normal,
-        });
-        await this.writeThreadFile(file);
+        await this.saveMessage(
+            { message, thinkId: options?.thinkId, kind: options?.kind ?? MessageKind.Normal },
+            { type: "task", id: taskId },
+        );
     }
 
     async applyTaskCompaction(taskId: string, compactedIds: number[], summary: NewStoredMessage): Promise<void> {
-        const file = await this.getFile();
-        const entry = this.getOrCreateTask(file, taskId);
-        const set = new Set(compactedIds);
-        for (const m of entry.messages) {
-            if (set.has(m.id)) m.kind = MessageKind.Archive;
-        }
-        const id = file.nextId;
-        file.nextId = id + 1;
-        entry.messages.push({
-            ...summary,
-            id,
-            createdAt: Math.floor(Date.now() / 1000),
-        });
-        await this.writeThreadFile(file);
+        await this.saveMessage(summary, { type: "task", id: taskId }, compactedIds);
     }
 
     async clearTask(taskId: string): Promise<void> {
-        const file = await this.getFile();
-        if (file.tasks[taskId]) {
-            delete file.tasks[taskId];
-            await this.writeThreadFile(file);
-        }
+        await this.run(async () => {
+            const transcript = await this.loadTranscript();
+            if (!transcript.tasks.has(taskId) && !transcript.taskMetadata.has(taskId)) return;
+
+            // Rewrite only for deletion, so cleared task messages and metadata leave the transcript.
+            const messagesById: MessageEntry[] = transcript.messages.map(message => ({ type: "message", message }));
+            for (const [id, messages] of transcript.thinks) {
+                for (const message of messages) messagesById.push({ type: "message", scope: { type: "think", id }, message });
+            }
+            for (const [id, messages] of transcript.tasks) {
+                if (id === taskId) continue;
+                for (const message of messages) messagesById.push({ type: "message", scope: { type: "task", id }, message });
+            }
+            const entries: TranscriptEntry[] = messagesById.sort((a, b) => a.message.id - b.message.id);
+            for (const [id, metadata] of transcript.taskMetadata) {
+                if (id === taskId) continue;
+                for (const [key, value] of metadata) entries.push({ type: "taskMetadata", taskId: id, key, value });
+            }
+            entries.push({ type: "nextId", nextId: transcript.nextId });
+            await replaceFile(this.transcriptPath, entries.map(entry => JSON.stringify(entry) + "\n").join(""));
+            transcript.tasks.delete(taskId);
+            transcript.taskMetadata.delete(taskId);
+            transcript.completeBytes = undefined;
+        });
     }
 
     async getTaskMetadata(taskId: string, key: string): Promise<string | undefined> {
-        const file = await this.getFile();
-        return file.tasks[taskId]?.metadata[key];
+        return this.run(async () => (await this.loadTranscript()).taskMetadata.get(taskId)?.get(key));
     }
 
     async setTaskMetadata(taskId: string, key: string, value: string): Promise<void> {
-        const file = await this.getFile();
-        const entry = this.getOrCreateTask(file, taskId);
-        entry.metadata[key] = value;
-        await this.writeThreadFile(file);
+        await this.run(async () => {
+            await this.appendEntry(await this.loadTranscript(), { type: "taskMetadata", taskId, key, value });
+        });
     }
 
-    async dispose(): Promise<void> {}
+    async dispose(): Promise<void> {
+        await this.queue;
+    }
 }
