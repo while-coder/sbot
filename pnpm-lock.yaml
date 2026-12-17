@@ -371,6 +371,9 @@ importers:
       better-sqlite3:
         specifier: 'catalog:'
         version: 12.11.1
+      luxon:
+        specifier: 3.7.2
+        version: 3.7.2
       scorpio.ai:
         specifier: workspace:*
         version: link:../../../scorpio.ai
@@ -384,6 +387,9 @@ importers:
       '@types/better-sqlite3':
         specifier: 'catalog:'
         version: 7.6.13
+      '@types/luxon':
+        specifier: 3.7.1
+        version: 3.7.1
       '@types/node':
         specifier: 'catalog:'
         version: 25.9.3

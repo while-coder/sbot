@@ -186,7 +186,9 @@ export class AgendaService implements IAgendaService {
             : patch.every !== undefined ? String(relativeToMs(patch.every))
             : current.expr;
         const windowInput = patch.window === undefined ? current.window : patch.window;
-        const window = kind !== ABSOLUTE && windowInput ? normalizeScheduleWindow(windowInput, Number(expr)) : undefined;
+        const window = kind !== ABSOLUTE && windowInput
+            ? normalizeScheduleWindow({ ...windowInput, timeZone: windowInput.timeZone ?? current.window?.timeZone }, Number(expr))
+            : undefined;
         const changed = kind !== current.kind || expr !== current.expr || patch.startAt !== undefined
             || JSON.stringify(window) !== JSON.stringify(current.window);
         const maxFires = kind === ABSOLUTE ? 1 : patch.count ?? (kind === current.kind ? current.maxFires : 0);

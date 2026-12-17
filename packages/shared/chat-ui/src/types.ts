@@ -167,6 +167,8 @@ export interface ChatLabels {
   toolAgendaEmpty?: string
   toolAgendaMore?: string
   toolAgendaSchedule?: string
+  toolAgendaWindow?: string
+  toolAgendaWeekdays?: readonly string[]
   toolAgendaNext?: string
   toolAgendaFirst?: string
   toolAgendaAction?: string

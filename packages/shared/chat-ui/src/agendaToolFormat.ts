@@ -11,6 +11,7 @@ export type AgendaToolDetail =
     task: string
     result?: string
     schedule?: string
+    window?: string
     first?: string
     next?: string
     action: string
@@ -61,6 +62,17 @@ function scheduleText(schedule: Record<string, unknown> | undefined, labels: Lab
   }
 }
 
+function windowText(value: unknown, labels: Labels, resolvedTimeZone?: string): string | undefined {
+  const window = record(value)
+  if (!Array.isArray(window?.weekdays) || !Array.isArray(window.ranges)) return
+  const days = window.weekdays.flatMap(day => Number.isInteger(day) && labels.toolAgendaWeekdays[day - 1]
+    ? [labels.toolAgendaWeekdays[day - 1]] : [])
+  const ranges = window.ranges.flatMap(range => text(range?.start) && text(range?.end) ? [`${range.start}–${range.end}`] : [])
+  if (days.length && ranges.length) {
+    return [days.join('、'), ranges.join(' / '), resolvedTimeZone ?? text(window.timeZone)].filter(Boolean).join(' · ')
+  }
+}
+
 function creationReceipt(result?: ChatMessage) {
   const raw = resultText(result)
   const header = raw?.match(/^(Created|Already scheduled) agenda #(\d+):/)
@@ -72,12 +84,18 @@ function creationReceipt(result?: ChatMessage) {
   const schedule = agenda.querySelector('schedule')
   if (!schedule) return
   const next = schedule.getAttribute('nextFireAt')
+  let timeZone: string | undefined
+  const window = schedule.getAttribute('window')
+  if (window) {
+    try { timeZone = text(record(JSON.parse(window))?.timeZone) } catch { /* Keep the requested time zone. */ }
+  }
   return {
     id: header[2],
     existed: header[1] === 'Already scheduled',
     next: formatTime(next ? `${next}Z` : null),
     action: schedule.getAttribute('action'),
     limit: schedule.getAttribute('maxFires') ?? '∞',
+    timeZone,
   }
 }
 
@@ -96,6 +114,7 @@ export function presentAgendaCreate(args: unknown, labels: Labels, result?: Chat
     task,
     result: receipt ? tpl(receipt.existed ? labels.toolAgendaExists : labels.toolAgendaCreated, { id: receipt.id }) : undefined,
     schedule: timing,
+    window: windowText(schedule?.window, labels, receipt?.timeZone),
     first: receipt ? undefined : formatTime(schedule?.startAt),
     next: receipt?.next === timing ? undefined : receipt?.next,
     action: labels.toolAgendaActions[action],

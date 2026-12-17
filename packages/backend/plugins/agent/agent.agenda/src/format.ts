@@ -36,6 +36,7 @@ function renderSchedule(t: AgendaSchedule, mode: AgendaRenderMode): string {
         `expr=${attr(t.expr)}`,
         `action="${t.action}"`,
     ];
+    if (t.window) parts.push(`window=${attr(JSON.stringify(t.window))}`);
     if (t.message && mode !== AgendaRenderMode.Echo) {
         const text = mode === AgendaRenderMode.Compact ? previewMessage(t.message) : t.message;
         parts.push(`message=${attr(text)}`);

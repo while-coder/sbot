@@ -13,6 +13,16 @@ const props = defineProps<{
 
 const { t } = useI18n()
 
+const weekdays = [1, 2, 3, 4, 5, 6, 7]
+
+function toggleWindow(): void {
+  props.draft.window = props.draft.window ? null : {
+    weekdays: [1, 2, 3, 4, 5],
+    ranges: [{ start: '09:00', end: '17:00' }],
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  }
+}
+
 const kindOptions = [
   { value: 'absolute', label: t('agenda.trigger_absolute') },
   { value: 'interval', label: t('agenda.trigger_interval') },
@@ -59,6 +69,34 @@ const actionOptions = [
       <SFormItem :label="t('agenda.edit_trigger_count')" :hint="t('agenda.edit_trigger_count_hint')">
         <SInput v-model:value="props.draft.count" type="number" min="1" :placeholder="t('agenda.edit_trigger_count_placeholder')" />
       </SFormItem>
+      <label class="agenda-window-toggle">
+        <input type="checkbox" :checked="!!props.draft.window" @change="toggleWindow" />
+        {{ t('agenda.window_label') }}
+      </label>
+      <template v-if="props.draft.window">
+        <fieldset class="agenda-window-days">
+          <legend>{{ t('agenda.window_weekdays') }}</legend>
+          <label v-for="day in weekdays" :key="day">
+            <input v-model="props.draft.window.weekdays" type="checkbox" :value="day" />
+            {{ t(`agenda.weekday_${day}`) }}
+          </label>
+        </fieldset>
+        <SFormItem :label="t('agenda.window_ranges')" :hint="t('agenda.window_hint')">
+          <div v-for="(range, index) in props.draft.window.ranges" :key="index" class="agenda-window-range">
+            <input v-model="range.start" type="time" :aria-label="t('agenda.window_start')" class="agenda-trigger-datetime" />
+            <span aria-hidden="true">–</span>
+            <input v-model="range.end" type="time" :aria-label="t('agenda.window_end')" class="agenda-trigger-datetime" />
+            <SButton type="outline" size="small" :disabled="props.draft.window.ranges.length === 1"
+              @click="props.draft.window.ranges.splice(index, 1)">{{ t('agenda.window_remove') }}</SButton>
+          </div>
+          <SButton text size="small" @click="props.draft.window.ranges.push({ start: '', end: '' })">
+            {{ t('agenda.window_add') }}
+          </SButton>
+        </SFormItem>
+        <SFormItem :label="t('agenda.window_timezone')">
+          <SInput v-model:value="props.draft.window.timeZone" placeholder="Asia/Shanghai" />
+        </SFormItem>
+      </template>
     </div>
 
     <SFormItem :label="t('agenda.trigger_action')">
@@ -100,6 +138,24 @@ const actionOptions = [
   align-items: center;
 }
 .agenda-trigger-amount { width: 90px; }
+.agenda-window-toggle,
+.agenda-window-range {
+  display: flex;
+  align-items: center;
+  gap: var(--sui-sp-2);
+}
+.agenda-window-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sui-sp-3);
+  margin: var(--sui-sp-2) 0;
+  padding: 0;
+  border: 0;
+}
+.agenda-window-days label { white-space: nowrap; }
+.agenda-window-days legend { margin-bottom: var(--sui-sp-2); }
+.agenda-window-range { margin-bottom: var(--sui-sp-2); }
+.agenda-window-range input { min-width: 0; }
 .agenda-trigger-due {
   display: flex;
   gap: var(--sui-sp-2);

@@ -49,6 +49,8 @@ export const defaultLabels: Required<ChatLabels> = {
   toolAgendaEmpty: '没有匹配的定时任务',
   toolAgendaMore: '还有更多任务',
   toolAgendaSchedule: '调度规则',
+  toolAgendaWindow: '生效时段',
+  toolAgendaWeekdays: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
   toolAgendaNext: '下次触发',
   toolAgendaFirst: '首次触发',
   toolAgendaAction: '动作',

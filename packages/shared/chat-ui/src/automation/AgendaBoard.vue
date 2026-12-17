@@ -170,6 +170,12 @@ function scheduleExpression(schedule: AgendaSchedule): string {
               <dt>{{ scheduleLabel(row.schedule) }}</dt>
               <dd>{{ scheduleExpression(row.schedule) }}</dd>
             </div>
+            <div v-if="row.schedule.window">
+              <dt>{{ t('agenda.window_ranges') }}</dt>
+              <dd>{{ row.schedule.window.weekdays.map(day => t(`agenda.weekday_${day}`)).join(' · ') }}</dd>
+              <dd>{{ row.schedule.window.ranges.map(range => `${range.start}–${range.end}`).join(' / ') }}</dd>
+              <dd>{{ row.schedule.window.timeZone }}</dd>
+            </div>
             <div v-if="showDueAt(row)">
               <dt>{{ t('agenda.due_col') }}</dt>
               <dd>{{ formatTime(row.dueAt) }}</dd>

@@ -16,6 +16,10 @@ defineProps<{ detail: AgendaToolDetail; labels: Required<ChatLabels> }>()
         <dt>{{ labels.toolAgendaSchedule }}</dt>
         <dd>{{ detail.schedule }}</dd>
       </div>
+      <div v-if="detail.window">
+        <dt>{{ labels.toolAgendaWindow }}</dt>
+        <dd>{{ detail.window }}</dd>
+      </div>
       <div v-if="detail.next || detail.first">
         <dt>{{ detail.next ? labels.toolAgendaNext : labels.toolAgendaFirst }}</dt>
         <dd>{{ detail.next || detail.first }}</dd>
