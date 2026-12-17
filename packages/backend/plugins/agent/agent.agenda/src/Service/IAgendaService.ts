@@ -3,6 +3,7 @@ import type { PendingAgendaJobRow } from "../Storage/AgendaSyncQueue";
 import type { AgendaCreateArgs, AgendaCreateResult, AgendaItem, AgendaListFilter, AgendaUpdatePatch } from "../types";
 
 export interface IAgendaService {
+    readonly syncEnabled: boolean;
     create(args: AgendaCreateArgs): Promise<AgendaCreateResult>;
     list(filter?: AgendaListFilter): Promise<AgendaItem[]>;
     update(id: number, patch: AgendaUpdatePatch): Promise<AgendaItem | null>;

@@ -1,3 +1,4 @@
+import { DEFAULT_MODEL_ID } from "@sbot/shared";
 import {
     agendaServicePool,
     type AgendaServiceConfigResolver,
@@ -36,11 +37,12 @@ const resolveConfig: AgendaServiceConfigResolver = (agendaId) => {
     const agendaStore = agendaStorePool.get(agendaId);
     const triggerEngine = agendaTriggerEnginePool.get(agendaId);
 
+    const syncModelId = profile.syncModel?.trim() || DEFAULT_MODEL_ID;
     let extractor: IAgendaExtractor | undefined;
-    if (profile.syncModel && !config.isModelPlaceholder(profile.syncModel)) {
-        const extractorModel = config.getModelService(profile.syncModel, true);
+    if (!config.isModelPlaceholder(syncModelId)) {
+        const extractorModel = config.getModelService(syncModelId, true);
         if (!extractorModel) {
-            throw new Error(`AgendaProfile "${agendaId}" syncModel "${profile.syncModel}" cannot be resolved`);
+            throw new Error(`AgendaProfile "${agendaId}" syncModel "${syncModelId}" cannot be resolved`);
         }
         const sub = new ServiceContainer();
         sub.registerInstance(ILoggerService, { getLogger: (name: string) => LoggerService.getLogger(name) });
@@ -65,7 +67,7 @@ agendaServicePool.setLoggerService({ getLogger: (name: string) => LoggerService.
 
 /**
  * 启动时对所有已启用的 agendaProfile 触发一次 forceExtract，消化上次进程残留的
- * pending 抽取队列。同步模型为空或为未配置的占位模型时，不执行抽取。
+ * pending 抽取队列。同步模型为未配置的占位模型时，暂不执行抽取。
  *
  * forceExtract 同步 acquire 并唤醒 drain，内部记录触发失败。
  * 启动时不阻塞主流程；进程启动时间不受 agenda profile 数量影响。

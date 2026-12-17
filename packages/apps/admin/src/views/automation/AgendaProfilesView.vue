@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { DEFAULT_MODEL_ID } from '@sbot/shared'
 import { apiFetch } from '@/shared/api'
 import { store } from '@/shared/store'
 import { settingsManager } from '@/managers/settingsManager'
@@ -43,7 +44,7 @@ const columns = computed<EntityTableColumn[]>(() => [
 
 const showModal = ref(false)
 const editingId = ref<string | null>(null)
-const form = ref<AgendaProfileForm>({ name: '', enabled: true, syncModel: '' })
+const form = ref<AgendaProfileForm>({ name: '', enabled: true, syncModel: DEFAULT_MODEL_ID })
 
 const agendaListModal = ref<InstanceType<typeof AgendaListModal> | null>(null)
 function viewAgendas(row: { id: string; name?: string }) {
@@ -52,7 +53,7 @@ function viewAgendas(row: { id: string; name?: string }) {
 
 function openAdd() {
   editingId.value = null
-  form.value = { name: '', enabled: true, syncModel: '' }
+  form.value = { name: '', enabled: true, syncModel: DEFAULT_MODEL_ID }
   showModal.value = true
 }
 
@@ -62,7 +63,7 @@ function openEdit(id: string) {
   form.value = {
     name: p.name || '',
     enabled: !!p.enabled,
-    syncModel: p.syncModel || '',
+    syncModel: p.syncModel?.trim() || DEFAULT_MODEL_ID,
   }
   showModal.value = true
 }
@@ -70,11 +71,11 @@ function openEdit(id: string) {
 async function save() {
   if (!form.value.name.trim()) { toast.show('error', t('common.name_required')); return }
   try {
-    const body: any = {
+    const body = {
       name: form.value.name.trim(),
       enabled: form.value.enabled,
+      syncModel: form.value.syncModel || DEFAULT_MODEL_ID,
     }
-    if (form.value.syncModel) body.syncModel = form.value.syncModel
     const id = editingId.value
     const res = id
       ? await apiFetch(`/api/settings/agendaProfiles/${encodeURIComponent(id)}`, 'PUT', body)
@@ -135,8 +136,7 @@ async function refresh() {
           </SBadge>
         </template>
         <template #syncModel="{ row }">
-          <span v-if="row.syncModel">{{ modelManager.nameOf(row.syncModel) }}</span>
-          <span v-else class="muted">{{ t('agenda_profiles.sync_disabled') }}</span>
+          {{ modelManager.nameOf(row.syncModel?.trim() || DEFAULT_MODEL_ID) }}
         </template>
         <template #ops="{ row }">
           <div class="ops-row">
@@ -164,7 +164,7 @@ async function refresh() {
         ]" />
       </SFormItem>
       <SFormItem :label="t('agenda_profiles.sync_model')">
-        <SSelect v-model:value="form.syncModel" :options="[{ value: '', label: t('agenda_profiles.sync_disabled') }, ...modelOptions.map(m => ({ value: m.id, label: m.label }))]" />
+        <SSelect v-model:value="form.syncModel" :options="modelOptions.map(m => ({ value: m.id, label: m.label }))" />
       </SFormItem>
       <template #footer>
         <SButton type="outline" @click="showModal = false">{{ t('common.cancel') }}</SButton>
@@ -181,10 +181,6 @@ async function refresh() {
   display: inline-flex;
   gap: var(--sui-sp-2);
   white-space: nowrap;
-}
-.muted {
-  color: var(--sui-fg-disabled);
-  font-style: italic;
 }
 .refs-expanded {
   padding: var(--sui-sp-4) var(--sui-sp-6);

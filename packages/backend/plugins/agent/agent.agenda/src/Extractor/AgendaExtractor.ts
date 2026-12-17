@@ -45,6 +45,11 @@ const AgendaExtractSchema = z.object({
             id: z.number().describe("Agenda item ID from <existing-agenda>."),
             patch: UpdatePatchSchema,
         }),
+        z.object({
+            type: z.literal(AgendaActionType.Delete),
+            id: z.number().int().positive().describe("Agenda item ID from <existing-agenda>."),
+        }),
+        z.object({ type: z.literal(AgendaActionType.DeleteAllPending) }),
     ])).describe("Explicit scheduled task changes. Return [] when no change is needed."),
 });
 
@@ -194,8 +199,8 @@ export class AgendaExtractor implements IAgendaExtractor {
         );
         const visibleIds = new Set(visibleItems.map(record => record.id));
         return actions.filter(action => {
-            if (action.type === AgendaActionType.Create || visibleIds.has(action.id)) return true;
-            this.logAgenda('warn', `日程抽取忽略未展示给最终模型的 Edit 动作：#${action.id}`);
+            if (!("id" in action) || visibleIds.has(action.id)) return true;
+            this.logAgenda('warn', `日程抽取忽略未展示给最终模型的 ${action.type} 动作：#${action.id}`);
             return false;
         });
     }
@@ -220,7 +225,8 @@ export class AgendaExtractor implements IAgendaExtractor {
                         this.systemPrompt,
                         `# Oversized-catalog candidate contract`,
                         `A prior pass screened the complete pending agenda catalog. <existing-agenda> contains only likely matches.`,
-                        `Edit only IDs shown there. If none matches an explicit new request, Create is allowed.`,
+                        `Edit or delete by ID only when the ID is shown there. If none matches an explicit new request, Create is allowed.`,
+                        `An explicit request to delete every pending agenda item can use delete_all_pending regardless of the candidate subset.`,
                     ].join('\n\n')
                     : this.systemPrompt,
             },

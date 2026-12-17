@@ -410,7 +410,6 @@ export default {
     empty: 'No agenda profiles configured',
     name_placeholder: 'e.g. Default Agenda',
     sync_model: 'Sync Model',
-    sync_disabled: 'Sync disabled',
     confirm_delete: 'Delete agenda profile "{name}"? Its scheduled tasks and run history will be removed.',
   },
   memory: automation.memory,

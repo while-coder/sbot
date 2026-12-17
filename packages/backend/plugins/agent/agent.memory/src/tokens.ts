@@ -4,4 +4,3 @@ export const T_MemoryDbPath = Symbol("agent.memory:T_MemoryDbPath");
 export const T_MemoryReadTemplate = Symbol("agent.memory:T_MemoryReadTemplate");
 export const T_MemoryWriterPrompt = Symbol("agent.memory:T_MemoryWriterPrompt");
 export const T_MemorySelectorPrompt = Symbol("agent.memory:T_MemorySelectorPrompt");
-export const T_MemorySelectorModel = Symbol("agent.memory:T_MemorySelectorModel");

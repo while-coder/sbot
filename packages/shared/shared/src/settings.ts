@@ -2,6 +2,7 @@ export const DEFAULT_PORT = 5500;
 
 /** Web channel 的固定 channelId 和 type */
 export const WEB_CHANNEL_ID = 'web';
+export const DEFAULT_MODEL_ID = 'default-model';
 export const WEB_CHANNEL_TYPE = 'web';
 
 export enum SaverType {
@@ -71,10 +72,8 @@ export interface MemoryProfileConfig {
   enabled: boolean
 
   // ── 模型 ──
-  /** MemoryLLM 模型 UUID（必填） */
+  /** 长期记忆写入和候选筛选共用的模型 UUID */
   writerModel: string
-  /** 候选筛选模型 UUID；不设置时复用 writerModel */
-  selectorModel?: string
 }
 
 export interface AgendaProfileConfig {
@@ -82,7 +81,7 @@ export interface AgendaProfileConfig {
   name: string
   /** 整个模板的启停；false 时引用方仍可指向，但运行时不启用 */
   enabled: boolean
-  /** 同步使用的模型 UUID；不设置则不启用同步 */
+  /** 同步使用的模型 UUID；省略时使用默认语言模型 */
   syncModel?: string
 }
 

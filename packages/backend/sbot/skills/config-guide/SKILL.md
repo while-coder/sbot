@@ -58,7 +58,7 @@ sbot 运行时配置目录是 `~/.sbot/`。处理配置问题时只需要围绕�
 | `contextFileNames` | workPath 向上扫描的上下文文件优先级；为空/未设时默认 `SBOT.md`, `AGENTS.md`，大小写不敏感 | `PUT /api/settings/general` |
 | `models` | `Record<UUID, ModelConfig>`，模型配置 | `/api/settings/models` |
 | `savers` | `Record<UUID, { name, type }>`，`type=file/sqlite/memory` | `/api/settings/savers` |
-| `memoryProfiles` | 长期记忆模板，含 `enabled`, `writerModel`, 可选 `selectorModel` | `/api/settings/memoryProfiles` |
+| `memoryProfiles` | 长期记忆模板，含 `enabled` 和共用模型 `writerModel` | `/api/settings/memoryProfiles` |
 | `agendaProfiles` | 事项模板，含 `enabled`, `syncModel` | `/api/settings/agendaProfiles` |
 | `channels` | channel 默认配置；内置 `web` 固定存在 | `/api/settings/channels` |
 | `plugins` | 额外 channel plugin 包名或路径；另会扫描 `~/.sbot/plugins/*/index.js` | 通常需改文件或对应 UI |
@@ -250,7 +250,9 @@ DELETE /api/settings/agendaProfiles/:id
 - memory：`~/.sbot/memories/<memoryId>/`（全局）+ `workspaces/<pathHash>/`（当前 workPath 独有）
 - agenda：`~/.sbot/agendas/<agendaId>/scheduled.db` 保存定时任务与触发历史，内部同步队列使用 `scheduled.db.sync`。
 
-`enabled: false` 表示引用可以存在，但运行时不启用。`memoryProfiles.writerModel` 必须指向 `models` 中的 UUID；可选的 `selectorModel` 用于低成本目录筛选，不设置时复用 `writerModel`。频道仍只引用一个 memoryProfile；同一个 MemoryService 会同时读取全局记忆和当前 workPath 记忆，项目内容不会进入其他 workPath。未配置 workPath 的会话（包括普通 Web 对话）统一使用 `~/.sbot/workspace` 作为默认记忆工作区。`agendaProfiles.syncModel` 可选；为空时同步抽取不启用。AgendaSync 正常单次处理全部 Pending 条目；超出模型输入预算时复用同一个 `syncModel` 做意图分析，完整目录先本地相关性排序，再最多筛选 6 个紧凑卡片批次，最终 Writer 最多读取 20 条候选，不需要额外的 Selector 配置。
+`enabled: false` 表示引用可以存在，但运行时不启用。`memoryProfiles.writerModel` 指向 `models` 中的 UUID，供候选筛选和写入共用。频道仍只引用一个 memoryProfile；同一个 MemoryService 会同时读取全局记忆和当前 workPath 记忆，项目内容不会进入其他 workPath。未配置 workPath 的会话（包括普通 Web 对话）统一使用 `~/.sbot/workspace` 作为默认记忆工作区。
+
+`agendaProfiles.syncModel` 省略时使用 `default-model`，默认语言模型可以编辑。事项同步支持创建、编辑和删除待办事项。明确要求清理全部时，删除当前模板在该回合结束时已有的待办事项，含已暂停的事项。AgendaSync 正常单次处理全部 Pending 条目；超出模型输入预算时复用同一个 `syncModel` 做意图分析，完整目录先本地相关性排序，再最多筛选 6 个紧凑卡片批次，最终 Writer 最多读取 20 条候选，不需要额外的 Selector 配置。
 
 Agenda item 管理走：
 

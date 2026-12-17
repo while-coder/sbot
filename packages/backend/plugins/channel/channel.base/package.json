@@ -5,8 +5,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "build": "rimraf dist && tsc -b --force",
-    "test": "tsx --test test/*.test.ts"
+    "build": "rimraf dist && tsc -b --force"
   },
   "dependencies": {
     "plugin.schema": "workspace:*",

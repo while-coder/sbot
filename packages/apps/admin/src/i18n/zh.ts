@@ -410,7 +410,6 @@ export default {
     empty: '暂无事项模板',
     name_placeholder: '如：默认事项',
     sync_model: '同步模型',
-    sync_disabled: '不启用同步',
     confirm_delete: '删除事项模板 "{name}"？该模板下的定时任务和触发历史都会被清除。',
   },
   memory: automation.memory,

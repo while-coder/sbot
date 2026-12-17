@@ -25,13 +25,9 @@ const resolveConfig: MemoryServiceConfigResolver = (memoryId) => {
         throw new Error(`MemoryProfile "${memoryId}" missing writerModel`);
     }
 
-    const writerModelId = profile.writerModel.trim();
-    const selectorModelId = profile.selectorModel?.trim() || writerModelId;
+    const modelId = profile.writerModel.trim();
     // 占位模型未填写时仍允许管理已存储的记忆，写入队列等模型就绪再处理。
-    const writerModel = config.getModelService(writerModelId, !config.isModelPlaceholder(writerModelId));
-    const selectorModel = selectorModelId === writerModelId
-        ? writerModel
-        : config.getModelService(selectorModelId, !config.isModelPlaceholder(selectorModelId));
+    const writerModel = config.getModelService(modelId, !config.isModelPlaceholder(modelId));
 
     const memoryDir = config.getMemoryPath(memoryId);
     return {
@@ -39,7 +35,6 @@ const resolveConfig: MemoryServiceConfigResolver = (memoryId) => {
         memoryDir,
         dbPath: path.join(memoryDir, "memory.db"),
         writerModel,
-        selectorModel,
         writerPrompt: loadMemoryPrompt(DEFAULT_WRITER_PROMPT, promptOverrides),
         selectorPrompt: loadMemoryPrompt(DEFAULT_SELECTOR_PROMPT, promptOverrides),
         readTemplate: loadMemoryPrompt(DEFAULT_READ_PROMPT, promptOverrides),

@@ -14,7 +14,6 @@ interface MemoryProfileForm {
   name: string
   enabled: boolean
   writerModel: string
-  selectorModel: string
 }
 
 const { t } = useI18n()
@@ -38,8 +37,7 @@ onMounted(loadProfiles)
 const columns = computed<EntityTableColumn[]>(() => [
   { key: 'name',         label: t('common.name'),                primary: true },
   { key: 'enabled',      label: t('common.enabled'),             width: '100px', align: 'center' },
-  { key: 'writerModel',  label: t('memory_profiles.writer_model'), width: '200px' },
-  { key: 'selectorModel', label: t('memory_profiles.selector_model'), width: '200px' },
+  { key: 'writerModel', label: t('memory_profiles.model'), width: '200px' },
   { key: 'ops',          label: t('common.ops'),                 ops: true, width: '260px', align: 'center' },
 ])
 
@@ -52,7 +50,6 @@ function emptyForm(): MemoryProfileForm {
     name: '',
     enabled: true,
     writerModel: '',
-    selectorModel: '',
   }
 }
 
@@ -71,7 +68,6 @@ function openEdit(id: string) {
     name: p.name || '',
     enabled: !!p.enabled,
     writerModel: p.writerModel || '',
-    selectorModel: p.selectorModel || '',
   }
   showModal.value = true
 }
@@ -79,15 +75,14 @@ function openEdit(id: string) {
 async function save() {
   if (!form.value.name.trim()) { toast.show('error', t('common.name_required')); return }
   if (form.value.enabled) {
-    if (!form.value.writerModel) { toast.show('error', t('memory_profiles.error_writer_model')); return }
+    if (!form.value.writerModel) { toast.show('error', t('memory_profiles.error_model')); return }
   }
   try {
-    const body: any = {
+    const body = {
       name: form.value.name.trim(),
       enabled: form.value.enabled,
       writerModel: form.value.writerModel,
     }
-    if (form.value.selectorModel) body.selectorModel = form.value.selectorModel
     const id = editingId.value
     const res = id
       ? await apiFetch(`/api/settings/memoryProfiles/${encodeURIComponent(id)}`, 'PUT', body)
@@ -158,7 +153,6 @@ function modelLabel(id: string | undefined | null): string {
           </SBadge>
         </template>
         <template #writerModel="{ row }">{{ modelLabel(row.writerModel) }}</template>
-        <template #selectorModel="{ row }">{{ row.selectorModel ? modelLabel(row.selectorModel) : t('memory_profiles.use_writer_model') }}</template>
         <template #ops="{ row }">
           <div class="ops-row">
             <SButton type="outline" size="small" @click="openMemoryViewer(row.id)">{{ t('common.view') }}</SButton>
@@ -184,11 +178,8 @@ function modelLabel(id: string | undefined | null): string {
           { value: 'false', label: t('common.disabled') },
         ]" />
       </SFormItem>
-      <SFormItem :label="t('memory_profiles.writer_model') + ' *'">
-        <SSelect v-model:value="form.writerModel" :placeholder="t('memory_profiles.writer_model_placeholder')" :options="modelOptions.map(m => ({ value: m.id, label: m.label }))" />
-      </SFormItem>
-      <SFormItem :label="t('memory_profiles.selector_model')">
-        <SSelect v-model:value="form.selectorModel" :options="[{ value: '', label: t('memory_profiles.use_writer_model') }, ...modelOptions.map(m => ({ value: m.id, label: m.label }))]" />
+      <SFormItem :label="t('memory_profiles.model') + ' *'">
+        <SSelect v-model:value="form.writerModel" :placeholder="t('memory_profiles.model_placeholder')" :options="modelOptions.map(m => ({ value: m.id, label: m.label }))" />
       </SFormItem>
       <template #footer>
         <SButton type="outline" @click="showModal = false">{{ t('common.cancel') }}</SButton>

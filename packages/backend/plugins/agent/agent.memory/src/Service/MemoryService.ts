@@ -7,7 +7,6 @@ import {
     T_MemoryReadTemplate,
     T_MemoryWriterPrompt,
     T_MemorySelectorPrompt,
-    T_MemorySelectorModel,
 } from "../tokens";
 import {
     contentToString,
@@ -225,8 +224,7 @@ export class MemoryService {
         @inject(T_MemoryReadTemplate) private readonly readTemplate: string,
         @inject(T_MemoryWriterPrompt) writerPrompt: string,
         @inject(T_MemorySelectorPrompt) selectorPrompt: string,
-        @inject(IModelService, { optional: true }) private readonly configuredWriterModel: IModelService | undefined,
-        @inject(T_MemorySelectorModel, { optional: true }) private readonly configuredSelectorModel: IModelService | undefined,
+        @inject(IModelService, { optional: true }) private readonly configuredModel: IModelService | undefined,
         @inject(ILoggerService, { optional: true }) loggerService?: ILoggerService,
     ) {
         this.logger = loggerService?.getLogger("MemoryService");
@@ -235,14 +233,9 @@ export class MemoryService {
         this.history = new MemoryHistory(this.store.rootDir);
     }
 
-    private get writerModel(): IModelService {
-        if (!this.configuredWriterModel) throw new Error('Configure the memory writer model first.');
-        return this.configuredWriterModel;
-    }
-
-    private get selectorModel(): IModelService {
-        if (!this.configuredSelectorModel) throw new Error('Configure the memory selector model first.');
-        return this.configuredSelectorModel;
+    private get model(): IModelService {
+        if (!this.configuredModel) throw new Error('Configure the memory model first.');
+        return this.configuredModel;
     }
 
     // ── 生命周期：refCount 配对，归零一次性 teardown ──
@@ -603,7 +596,7 @@ export class MemoryService {
         const releaseActivity = runtimeActivity.retain();
         try {
             await this.runInitialReconcile();
-            if (!this.configuredWriterModel || !this.configuredSelectorModel) return;
+            if (!this.configuredModel) return;
             while (true) {
                 let next: PendingMemoryJobRow | null;
                 try {
@@ -749,7 +742,7 @@ export class MemoryService {
             },
             { role: MessageRole.Human, content: input },
         ];
-        const result = await this.writerModel.invokeStructured<MemoryWriteOutput>(MemoryWriteOutputSchema, llmMessages);
+        const result = await this.model.invokeStructured<MemoryWriteOutput>(MemoryWriteOutputSchema, llmMessages);
         return await this.applyOps(result.ops, {
             evidenceDelta: 1,
             target,
@@ -777,7 +770,7 @@ export class MemoryService {
         // 常见的小库只调用一次 Selector：完整对话 + 全部自包含 title。
         if (completeCatalogTokens <= inputBudget) {
             this.logMemory('debug', `Selector 单次标题筛选：条目=${rows.length}，估算输入=${completeCatalogTokens} tokens，预算=${inputBudget}`);
-            const result = await this.selectorModel.invokeStructured<MemorySelectionOutput>(
+            const result = await this.model.invokeStructured<MemorySelectionOutput>(
                 MemorySelectionOutputSchema,
                 completeCatalogMessages,
             );
@@ -852,7 +845,7 @@ export class MemoryService {
                 ].join('\n'),
             },
         ];
-        return this.selectorModel.invokeStructured<MemoryConversationAnalysis>(MemoryConversationAnalysisSchema, messages);
+        return this.model.invokeStructured<MemoryConversationAnalysis>(MemoryConversationAnalysisSchema, messages);
     }
 
     private async selectCatalogCandidates(
@@ -867,7 +860,7 @@ export class MemoryService {
         this.logMemory('debug', `Selector 分批标题筛选：条目=${rows.length}，批次=${chunks.length}，每批候选上限=${maxCandidates}`);
         for (const chunk of chunks) {
             const messages = this.buildFactCatalogSelectorMessages(durableFacts, chunk, target, maxCandidates);
-            const result = await this.selectorModel.invokeStructured<MemoryCandidateOutput>(
+            const result = await this.model.invokeStructured<MemoryCandidateOutput>(
                 MemoryCandidateOutputSchema,
                 messages,
             );
@@ -1040,7 +1033,7 @@ export class MemoryService {
             },
         ];
 
-        const result = await this.writerModel.invokeStructured<MemoryWriteOutput>(MemoryWriteOutputSchema, messages);
+        const result = await this.model.invokeStructured<MemoryWriteOutput>(MemoryWriteOutputSchema, messages);
 
         // 安全闸门：单次整理最多 30 ops；其中 delete 不超过 max(10, 30% 总量)。
         // 防止一次坏 LLM 输出（如全删）打爆记忆库。
@@ -1223,14 +1216,12 @@ export class MemoryService {
     }
 
     private selectorInputTokenBudget(): number {
-        const contextWindow = this.selectorModel.config.contextWindow ?? DEFAULT_SELECTOR_CONTEXT_WINDOW;
+        const contextWindow = this.model.config.contextWindow ?? DEFAULT_SELECTOR_CONTEXT_WINDOW;
         return Math.max(512, Math.min(SELECTOR_INPUT_TOKEN_CAP, Math.floor(contextWindow * 0.5)));
     }
 
     private modelLabel(): string {
-        const writer = MemoryService.formatModelLabel(this.writerModel);
-        if (this.selectorModel === this.writerModel) return writer;
-        return `writer=${writer}, selector=${MemoryService.formatModelLabel(this.selectorModel)}`;
+        return MemoryService.formatModelLabel(this.model);
     }
 
     private static formatModelLabel(model: IModelService): string {

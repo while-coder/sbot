@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { DEFAULT_MODEL_ID } from '@sbot/shared'
 import { apiFetch } from '@/shared/api'
 import { store } from '@/shared/store'
 import { settingsManager } from '@/managers/settingsManager'
@@ -51,7 +52,7 @@ const refs = makeResourceRefs({
   profile: (p, id) => p.intentModel === id,
   session: (s, id) => s.intentModel === id,
   agent: (a, id) => a.model === id || a.compactModel === id,
-  memoryProfile: (p, id) => p.writerModel === id || p.selectorModel === id,
+  memoryProfile: (p, id) => p.writerModel === id,
   agendaProfile: (p, id) => p.syncModel === id,
 })
 const expandedIds = ref<string[]>([])
@@ -388,7 +389,7 @@ async function refresh() {
         </template>
         <template #ops="{ row }">
           <SButton type="outline" size="small" @click="openEdit(row.id)">{{ t('common.edit') }}</SButton>
-          <SButton type="error" size="small" @click="remove(row.id)">{{ t('common.delete') }}</SButton>
+          <SButton v-if="row.id !== DEFAULT_MODEL_ID" type="error" size="small" @click="remove(row.id)">{{ t('common.delete') }}</SButton>
         </template>
         <template #expanded="{ row }">
           <div class="refs-expanded">

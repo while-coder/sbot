@@ -21,7 +21,7 @@ import { config } from '../../Core/Config';
 import { database, type ChannelSessionRow } from '../../Core/Database';
 import { channelDataService } from '../../Session/ChannelDataService';
 import { channelManager } from '../../Channel/ChannelManager';
-import { WEB_CHANNEL_ID } from '@sbot/shared';
+import { DEFAULT_MODEL_ID, WEB_CHANNEL_ID } from '@sbot/shared';
 import { settingsCrudHelper } from '../helpers/settingsCrud';
 import { api, throwBad } from '../../utils';
 import { agentRoutes } from './agents';
@@ -86,7 +86,12 @@ export class SettingsRoutes {
         }));
 
         const getSettings = () => ctx.settingsWithAgents();
-        settingsCrudHelper.register(app, 'models', { label: 'Model', getSettings, afterSave: () => config.bindDefaultAgentModel() });
+        settingsCrudHelper.register(app, 'models', {
+            label: 'Model',
+            getSettings,
+            beforeDelete: id => { if (id === DEFAULT_MODEL_ID) throwBad('Cannot delete the default language model'); },
+            afterSave: () => config.bindDefaultAgentModel(),
+        });
         settingsCrudHelper.register(app, 'savers', { label: 'Saver config', getSettings });
         settingsCrudHelper.register(app, 'memoryProfiles', {
             label: 'Memory profile',

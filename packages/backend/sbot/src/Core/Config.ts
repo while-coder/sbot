@@ -7,12 +7,11 @@ import type { ChannelDefaults } from "@sbot/shared";
 import { registerBuiltInLlmProviders } from "./LlmProviders";
 import { registerBuiltInSaverProviders } from "./SaverProviders";
 export type { AgentSubNode } from "scorpio.ai";
-import { DEFAULT_PORT, SaverType, AgentMode, IntentFilterMode, SaverConfig, ChannelConfig, MemoryProfileConfig, AgendaProfileConfig, WEB_CHANNEL_ID, WEB_CHANNEL_TYPE } from "@sbot/shared";
+import { DEFAULT_MODEL_ID, DEFAULT_PORT, SaverType, AgentMode, IntentFilterMode, SaverConfig, ChannelConfig, MemoryProfileConfig, AgendaProfileConfig, WEB_CHANNEL_ID, WEB_CHANNEL_TYPE } from "@sbot/shared";
 export { DEFAULT_PORT, SaverType, AgentMode, IntentFilterMode, SaverConfig, ChannelConfig, MemoryProfileConfig, AgendaProfileConfig } from "@sbot/shared";
 
 export const isDev = process.env.NODE_ENV === 'development';
 
-const DEFAULT_MODEL_ID = 'default-model';
 const DEFAULT_AGENT_ID = 'default-agent';
 const DEFAULT_SAVER_ID = 'default-saver';
 const DEFAULT_MEMORY_ID = 'default-memory';
@@ -362,7 +361,7 @@ class Config {
       changed = true;
     }
     if (!memories[DEFAULT_MEMORY_ID]) {
-      memories[DEFAULT_MEMORY_ID] = { name: '默认长期记忆', enabled: true, writerModel: DEFAULT_MODEL_ID, selectorModel: DEFAULT_MODEL_ID };
+      memories[DEFAULT_MEMORY_ID] = { name: '默认长期记忆', enabled: true, writerModel: DEFAULT_MODEL_ID };
       changed = true;
     }
     if (!agendas[DEFAULT_AGENDA_ID]) {

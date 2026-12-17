@@ -1,5 +1,5 @@
-/dist
-/debug
-/node_modules
-/webui
-package-lock.json
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+**/.archive/

@@ -63,6 +63,7 @@ export class AgendaService implements IAgendaService {
 
     setAgendaName(name: string): void { this.agendaName = name.trim() || '未知配置'; }
     get name(): string { return this.agendaName; }
+    get syncEnabled(): boolean { return this.extractor !== undefined; }
     incRef(): void { this.refCount++; }
 
     release(): void {
@@ -311,16 +312,42 @@ export class AgendaService implements IAgendaService {
     }
 
     private async applyExtraction(extractor: IAgendaExtractor, job: PendingAgendaJobRow): Promise<void> {
-        const existing = AgendaService.filterAndSort(await this.store.listItems());
+        const snapshot = await this.store.listItems();
+        const existing = AgendaService.filterAndSort(snapshot);
         for (const action of await extractor.extract(job.messages, existing)) {
-            if (action.type === AgendaActionType.Create) {
-                await this.create({ ...action.args, source: AgendaSource.Sync, channelSessionId: job.channelSessionId });
-            } else {
-                await this.store.runExclusive(async () => {
-                    const item = await this.store.findItem(action.id);
-                    if (item?.status === AgendaStatus.Pending) await this.update(action.id, action.patch);
-                });
+            switch (action.type) {
+                case AgendaActionType.Create:
+                    await this.create({ ...action.args, source: AgendaSource.Sync, channelSessionId: job.channelSessionId });
+                    break;
+                case AgendaActionType.Edit:
+                    await this.store.runExclusive(async () => {
+                        const item = await this.store.findItem(action.id);
+                        if (item?.status === AgendaStatus.Pending) await this.update(action.id, action.patch);
+                    });
+                    break;
+                case AgendaActionType.Delete:
+                    if (existing.some(item => item.id === action.id)) await this.deletePendingItems(job.id, [action.id]);
+                    break;
+                case AgendaActionType.DeleteAllPending: {
+                    const ids = snapshot
+                        .filter(item => item.status === AgendaStatus.Pending && item.createdAt <= job.createdAt)
+                        .map(item => item.id);
+                    await this.deletePendingItems(job.id, ids);
+                    break;
+                }
             }
         }
+    }
+
+    private async deletePendingItems(jobId: number, ids: number[]): Promise<void> {
+        const deleted = await this.store.runExclusive(async () => {
+            let count = 0;
+            for (const id of ids) {
+                const item = await this.store.findItem(id);
+                if (item?.status === AgendaStatus.Pending && await this.delete(id)) count++;
+            }
+            return count;
+        });
+        this.logger?.info(`[日程:${this.name}] 会话同步任务 #${jobId} 删除了 ${deleted} 条待办事项`);
     }
 }

@@ -33,6 +33,13 @@ export class AgendaAgentPlugin implements IAgentPlugin {
 
     constructor(private readonly service: IAgendaService) {}
 
+    getStaticSystemPrompt(): string | undefined {
+        if (!this.service.syncEnabled) return undefined;
+        return "Agenda sync can handle explicit requests to delete a pending scheduled task or clear all pending tasks in the current agenda profile after this turn. "
+            + "For these requests, say they will be processed by agenda sync and that the result is pending. "
+            + "Ask for clarification if the target is ambiguous. Do not claim that deletion has already succeeded.";
+    }
+
     getTools(ctx: AgentPluginContext): AgentTool[] {
         const createTool = createAgentTool({
             name: CREATE_TOOL_NAME,
