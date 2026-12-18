@@ -62,7 +62,10 @@ export class CodexAppServer {
     private closing = false;
     private closed = false;
 
-    constructor(cwd: string, executable = codexExecutable(), args = ["app-server", "--listen", "stdio://"]) {
+    constructor(cwd: string, executable = codexExecutable(), args = [
+        "app-server", "--listen", "stdio://",
+        "-c", "features.default_mode_request_user_input=false",
+    ]) {
         this.child = spawn(executable, args, { cwd, stdio: "pipe", windowsHide: true });
         this.events.on("error", () => {});
         this.child.stderr.setEncoding("utf8").on("data", (chunk: string) => {

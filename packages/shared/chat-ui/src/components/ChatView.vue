@@ -20,7 +20,7 @@ import PathPickerModal from './PathPickerModal.vue'
 import WorkbenchPanel from './WorkbenchPanel.vue'
 import AutomationNav from '../automation/AutomationNav.vue'
 import type { AutomationPage } from '../automation/types'
-import { SButton, SInput, SModal, confirm } from '@qingfeng346/ui-kit'
+import { SButton, SIconButton, SInput, SModal, confirm, toast } from '@qingfeng346/ui-kit'
 
 const AutomationWorkspace = defineAsyncComponent(() => import('../automation/AutomationWorkspace.vue'))
 
@@ -63,6 +63,7 @@ const emit = defineEmits<{
 const L = computed(() => resolveLabels(props.labels))
 
 const CHAT_VIEW_STATE_KEY = 'sbot:chatview:state:v1'
+const SESSION_REFRESH_INTERVAL_MS = 30_000
 
 // ── Core state ──
 
@@ -75,6 +76,11 @@ const startingSession   = ref(false)
 const sendError         = ref('')
 let draftOpened = false
 let disposed = false
+let sessionListLoaded = false
+let sessionListRevision = 0
+let sessionRefreshTimer: number | undefined
+let sessionRefresh: Promise<void> | undefined
+const refreshingSessions = ref(false)
 
 const messages          = ref<StoredMessage[]>([])
 const isStreaming       = ref(false)
@@ -241,7 +247,10 @@ function handleEvent(evt: ChatEvent) {
   switch (evt.type) {
     case ChatEventType.ConnectionStatus:
       if (!evt.online) resetStreamState()
-      else if (activeProfileId.value) void restoreSessionStatus(loadGeneration)
+      else {
+        refreshVisibleSessions()
+        if (activeProfileId.value) void restoreSessionStatus(loadGeneration)
+      }
       break
     case ChatEventType.Human:
       isStreaming.value = true
@@ -382,6 +391,7 @@ function toggleSidebar() {
     settingsOpen.value = false
     compactMenuOpen.value = false
     resetSessionSearch()
+    refreshVisibleSessions()
     nextTick(() => sessionSearchInputEl.value?.focus())
   }
 }
@@ -641,6 +651,7 @@ async function restoreSessionStatus(gen = ++loadGeneration) {
 async function onDeleteSession(id: string) {
   try {
     await props.transport.deleteSession(id)
+    sessionListRevision++
     sessions.value = sessions.value.filter(s => s.id !== id)
     if (activeProfileId.value === id) {
       const nextSession = sessions.value[0]
@@ -659,6 +670,7 @@ async function onDeleteSession(id: string) {
 async function onRenameSession(id: string, name: string) {
   try {
     await props.transport.updateSession(id, { name })
+    sessionListRevision++
     const s = sessions.value.find(s => s.id === id)
     if (s) s.name = name
   } catch (e) {
@@ -701,14 +713,7 @@ async function renameSessionFromFirstMessage(id: string, text: string) {
   const title = sessionTitleFromFirstMessage(text)
   if (title === session.name) return
 
-  const previousName = session.name
-  session.name = title
-  try {
-    await props.transport.updateSession(id, { name: title })
-  } catch (e) {
-    session.name = previousName
-    console.error('[ChatView] autoRenameSession', e)
-  }
+  await onRenameSession(id, title)
 }
 
 // ── Config updates ──
@@ -726,6 +731,7 @@ async function onUpdateConfig(field: string, value: unknown) {
   try {
     const wireValue = value === undefined ? null : value
     await props.transport.updateSession(id, { [field]: wireValue } as Partial<SessionItem>)
+    sessionListRevision++
     const s = sessions.value.find(s => s.id === id) as Record<string, unknown> | undefined
     if (!s) return
     if (field === 'agent' || field === 'saver') {
@@ -799,6 +805,7 @@ async function onSend(content: MessageContent, attachments: Attachment[]): Promi
         agenda: defaults?.agenda,
         memory: defaults?.memory,
       }
+      sessionListRevision++
       sessions.value = [session, ...sessions.value.filter(item => item.id !== id)]
       activeProfileId.value = id
       await nextTick()
@@ -861,6 +868,57 @@ function onAbort() {
   streamingContent.value = ''
 }
 
+// ── Session list refresh ──
+
+async function loadSessionList() {
+  while (!disposed) {
+    const revision = sessionListRevision
+    const list = await props.transport.listSessions()
+    if (disposed) return
+    // A local write completed while this snapshot was loading.
+    if (revision !== sessionListRevision) continue
+
+    const highlighted = highlightedProfileId.value
+    sessions.value = list
+    if (sidebarOpen.value) {
+      sessionHighlightIndex.value = Math.max(0, filteredSessions.value.findIndex(s => s.id === highlighted))
+    }
+
+    const id = activeProfileId.value
+    if (id && !list.some(session => session.id === id)) {
+      draftConfig.value = {}
+      composerKey.value++
+      activeProfileId.value = null
+    } else if (!sessionListLoaded && !id && !draftOpened) {
+      activeProfileId.value = list.find(session => session.id === props.initialSessionId)?.id ?? null
+    }
+    sessionListLoaded = true
+    return
+  }
+}
+
+async function refreshSessions(manual = false) {
+  if (disposed) return
+  if (!sessionRefresh) {
+    refreshingSessions.value = true
+    sessionRefresh = loadSessionList().finally(() => {
+      refreshingSessions.value = false
+      sessionRefresh = undefined
+    })
+  }
+  try {
+    await sessionRefresh
+  } catch (error) {
+    if (manual && !disposed) {
+      toast.show('error', tpl(L.value.sessionRefreshFailed, { message: error instanceof Error ? error.message : String(error) }))
+    }
+  }
+}
+
+function refreshVisibleSessions() {
+  if (!document.hidden) void refreshSessions()
+}
+
 // ── Lifecycle ──
 
 /** 仅补齐未指定或已删除的助手，保留服务端已有会话的助手选择。 */
@@ -869,10 +927,12 @@ async function enforceBuiltinAgents(list: SessionItem[]) {
   if (!allowed.length) return
   const fallback = allowed[0]
   const mismatched = list.filter(x => !x.agent || (!allowed.includes(x.agent) && !settings.value.agents?.[x.agent]))
-  for (const x of mismatched) x.agent = fallback
-  const results = await Promise.allSettled(
-    mismatched.map(x => props.transport.updateSession(x.id, { agent: fallback })),
-  )
+  const results = await Promise.allSettled(mismatched.map(async ({ id }) => {
+    await props.transport.updateSession(id, { agent: fallback })
+    sessionListRevision++
+    const session = sessions.value.find(s => s.id === id)
+    if (session) session.agent = fallback
+  }))
   for (const r of results) {
     if (r.status === 'rejected') console.error('[ChatView] enforceBuiltinAgents', r.reason)
   }
@@ -881,17 +941,16 @@ async function enforceBuiltinAgents(list: SessionItem[]) {
 onMounted(async () => {
   props.transport.onEvent(handleEvent)
   props.transport.connect()
+  window.addEventListener('focus', refreshVisibleSessions)
+  document.addEventListener('visibilitychange', refreshVisibleSessions)
+  sessionRefreshTimer = window.setInterval(refreshVisibleSessions, SESSION_REFRESH_INTERVAL_MS)
   try {
-    const [s, cfg] = await Promise.all([
-      props.transport.listSessions(),
+    const [cfg] = await Promise.all([
       props.transport.getSettings(),
+      refreshSessions(),
     ])
-    const existingIds = new Set(sessions.value.map(session => session.id))
-    sessions.value.push(...s.filter(session => !existingIds.has(session.id)))
+    if (disposed) return
     settings.value = cfg
-    if (!draftOpened && !activeProfileId.value) {
-      activeProfileId.value = s.find(session => session.id === props.initialSessionId)?.id ?? null
-    }
     if (props.builtinAgentIds.length) void enforceBuiltinAgents(sessions.value)
   } catch (e) {
     console.error('[ChatView] init', e)
@@ -905,6 +964,9 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   disposed = true
+  window.clearInterval(sessionRefreshTimer)
+  window.removeEventListener('focus', refreshVisibleSessions)
+  document.removeEventListener('visibilitychange', refreshVisibleSessions)
   props.transport.offEvent(handleEvent)
   props.transport.disconnect()
   window.removeEventListener('pointermove', onRightPanelResize)
@@ -1067,6 +1129,17 @@ function saveRightPanelOpenState(open: boolean): void {
                 :title="L.cancel"
                 @click="sessionSearch = ''; onSessionSearchInput(); sessionSearchInputEl?.focus()"
               >×</button>
+              <SIconButton
+                :disabled="refreshingSessions"
+                :title="L.refresh"
+                :aria-label="L.refresh"
+                @click="refreshSessions(true)"
+              >
+                <span v-if="refreshingSessions" class="s-spinner" aria-hidden="true" />
+                <svg v-else width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M13.5 3v3.5H10M13.4 6.5a5.5 5.5 0 1 0 0 3" />
+                </svg>
+              </SIconButton>
             </div>
             <SessionBar
               :sessions="filteredSessions"
@@ -1126,6 +1199,8 @@ function saveRightPanelOpenState(open: boolean): void {
         :labels="labels"
         :width="sessionBarWidth"
         searchable
+        :refreshing="refreshingSessions"
+        @refresh="refreshSessions(true)"
         @select="selectSession"
         @delete="onDeleteSession"
         @rename="onRenameSession"

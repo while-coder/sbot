@@ -213,14 +213,16 @@ onUnmounted(onResizeEnd)
 <template>
   <div
     class="settings-layout"
+    :class="{ 'settings-sidebar-collapsed': !isMobile && sidebarCollapsed }"
     :style="{ '--settings-sidebar-width': `${sidebarWidth}px` }"
     @keydown.esc="closeMobileSidebar"
   >
-    <Teleport to="#admin-sidebar-toggle-slot">
+    <Teleport to="#admin-sidebar-toggle-slot" :disabled="!isMobile">
       <button
         ref="sidebarToggleButton"
         type="button"
         class="settings-sidebar-toggle"
+        :class="{ 'settings-sidebar-toggle-edge': !isMobile }"
         :aria-expanded="sidebarExpanded"
         :aria-label="sidebarToggleLabel"
         :title="sidebarToggleLabel"
@@ -228,10 +230,13 @@ onUnmounted(onResizeEnd)
         @click="toggleSidebar"
         @keydown.esc="closeMobileSidebar"
       >
-        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg v-if="isMobile" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="2.75" y="3.5" width="14.5" height="13" rx="2"/>
           <path d="M7.25 3.5v13"/>
           <path :d="sidebarExpanded ? 'm13.25 8-2 2 2 2' : 'm11.25 8 2 2-2 2'"/>
+        </svg>
+        <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path :d="sidebarExpanded ? 'm15 6-6 6 6 6' : 'm9 6 6 6-6 6'"/>
         </svg>
       </button>
     </Teleport>
@@ -305,13 +310,29 @@ onUnmounted(onResizeEnd)
   cursor: pointer;
   transition: background var(--sui-transition-fast), color var(--sui-transition-fast);
 }
-.settings-sidebar-toggle::before {
+.settings-sidebar-toggle:not(.settings-sidebar-toggle-edge)::before {
   content: '';
   position: absolute;
   inset-block: 8px;
   inset-inline-start: 0;
   width: 1px;
   background: var(--sui-border-strong);
+}
+.settings-sidebar-toggle-edge {
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline-start: calc(var(--settings-sidebar-size) - 13px);
+  z-index: 11;
+  min-width: 0;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--sui-border);
+  border-radius: 50%;
+  background: var(--sui-bg);
+}
+.settings-sidebar-collapsed {
+  --settings-sidebar-size: 36px;
+  padding-inline-start: var(--settings-sidebar-size);
 }
 .settings-sidebar-toggle:hover {
   background: var(--sui-bg-hover);

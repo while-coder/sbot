@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, nextTick } from 'vue'
-import { SButton, SInput, confirm } from '@qingfeng346/ui-kit'
+import { SButton, SIconButton, SInput, confirm } from '@qingfeng346/ui-kit'
 import type { SessionItem, ChatLabels } from '../types'
 import { resolveLabels, tpl } from '../labels'
 
@@ -10,6 +10,7 @@ const props = withDefaults(defineProps<{
   highlightedProfileId?: string | null
   labels?: ChatLabels
   showHeader?: boolean
+  refreshing?: boolean
   searchable?: boolean
   width?: number
   emptyMessage?: string
@@ -32,6 +33,7 @@ const emit = defineEmits<{
   delete: [id: string]
   rename: [id: string, name: string]
   newSession: []
+  refresh: []
 }>()
 
 const L = computed(() => resolveLabels(props.labels))
@@ -105,7 +107,12 @@ function formatSessionCreatedAt(value?: number): string {
   <div class="chatui-session-bar" :style="barStyle">
     <slot name="heading" />
     <div v-if="showHeader" class="chatui-session-bar-header">
-      <SButton type="outline" size="small" block @click="emit('newSession')">{{ L.newSession }}</SButton>
+      <SButton type="outline" size="small" block @click="emit('newSession')">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path d="M8 3v10M3 8h10" />
+        </svg>
+        <span>{{ L.newSession }}</span>
+      </SButton>
     </div>
     <slot name="navigation" />
     <div v-if="searchable" class="chatui-session-bar-search">
@@ -125,6 +132,17 @@ function formatSessionCreatedAt(value?: number): string {
         :title="L.cancel"
         @click="searchQuery = ''"
       >×</button>
+      <SIconButton
+        :disabled="refreshing"
+        :title="L.refresh"
+        :aria-label="L.refresh"
+        @click="emit('refresh')"
+      >
+        <span v-if="refreshing" class="s-spinner" aria-hidden="true" />
+        <svg v-else width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M13.5 3v3.5H10M13.4 6.5a5.5 5.5 0 1 0 0 3" />
+        </svg>
+      </SIconButton>
     </div>
     <div class="chatui-session-list">
       <div

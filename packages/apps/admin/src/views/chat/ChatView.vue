@@ -63,14 +63,14 @@ function rememberSession(id: string | null) {
 .admin-chat :deep(.chatui-session-list) {
   padding-inline: 8px;
 }
+.admin-chat :deep(.chatui-messages-scroll) {
+  scrollbar-gutter: stable;
+}
 .admin-chat :deep(.chatui-messages) {
-  max-width: 872px;
-  margin-inline: auto;
   padding: 16px;
 }
-.admin-chat :deep(.chatui-input-wrap > *) {
-  max-width: 840px;
-  margin-inline: auto;
+.admin-chat :deep(.chatui-chat-area--draft .chatui-input-wrap) {
+  width: 100%;
 }
 @media (max-width: 768px) {
   .admin-chat :deep(.chatui-messages) { padding: 12px 8px; }

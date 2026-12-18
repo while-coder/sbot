@@ -110,6 +110,7 @@ export const defaultLabels: Required<ChatLabels> = {
   editSessionNameHint: '双击编辑名称',
   sessionSearchPlaceholder: '搜索会话…',
   sessionNoMatch: '没有匹配的会话',
+  sessionRefreshFailed: '刷新会话失败（{message}）',
   agent: '智能体',
   storage: '存储',
   more: '更多',

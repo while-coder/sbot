@@ -220,6 +220,7 @@ export interface ChatLabels {
   editSessionNameHint?: string
   sessionSearchPlaceholder?: string
   sessionNoMatch?: string
+  sessionRefreshFailed?: string
   agent?: string
   storage?: string
   more?: string
