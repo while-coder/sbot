@@ -438,7 +438,7 @@ defineExpose({ open })
         <!-- Global MCPs tab -->
         <template v-if="activeTab !== t('agents.mcp_exclusive_tab')">
           <div class="picker-toolbar">
-            <SCheckCard v-model:checked="useAllMcp">{{ t('agents.use_all') }}</SCheckCard>
+            <SCheckCard v-model:checked="useAllMcp" class="picker-use-all">{{ t('agents.use_all') }}</SCheckCard>
             <SInput v-model:value="mcpSearch" :placeholder="t('mcp.search_placeholder')" size="small" style="flex:1" />
             <SButton type="primary" size="small" :disabled="!globalsChanged" @click="saveGlobals">{{ t('common.save') }}</SButton>
             <span v-if="globalsChanged" class="picker-unsaved">{{ t('common.unsaved_changes') }}</span>
@@ -625,6 +625,10 @@ defineExpose({ open })
   align-items: center;
   gap: var(--sui-sp-3);
   margin-bottom: var(--sui-sp-4);
+}
+.picker-use-all {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .picker-unsaved {
   font-size: var(--sui-fs-sm);

@@ -126,6 +126,8 @@ export function isValidAgentId(id: string): boolean {
 }
 
 class Config {
+  /** 当前 HTTP 监听地址，仅在运行期使用。 */
+  localApiOrigin?: string;
   private _configDir: string;
   private _settings: Settings = {};
   readonly pkg: { version: string; name: string; description: string; releasenoteEn?: string; releasenoteZh?: string };
@@ -381,7 +383,8 @@ class Config {
 - 整理信息、撰写文案、规划日程和归纳总结时，重点先行，按需要使用列表或表格。`,
         type: AgentMode.Single,
         model,
-        mcp: ['builtin_command', 'builtin_exa'],
+        mcp: '*',
+        skills: '*',
       } satisfies SingleAgentEntry);
     } else {
       this.bindDefaultAgentModel(model);

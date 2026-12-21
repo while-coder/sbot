@@ -23,7 +23,8 @@ export class AgentRoutes {
             if (!id) throwBad('id is required');
             if (!isValidAgentId(id)) throwBad(`Invalid id "${id}"`);
             if (config.agentExists(id)) throwBad(`Agent "${id}" already exists`);
-            config.saveAgent(id, body);
+            const entry = body.type === AgentMode.CodexCli ? body : { mcp: '*', skills: '*', ...body };
+            config.saveAgent(id, entry);
             return config.getAgent(id);
         }));
 

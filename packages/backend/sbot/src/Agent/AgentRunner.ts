@@ -111,6 +111,9 @@ export class AgentRunner {
         /** 动态 system prompts（每次请求变化，不可缓存） */
         const dynamicPrompts: string[] = useSbotRuntime ? [
             AgentRunner.createCurrentTimePrompt(timezone),
+            ...(config.localApiOrigin ? [
+                `<sbot-session>${JSON.stringify({ apiOrigin: config.localApiOrigin, dbSessionId, agentId })}</sbot-session>`,
+            ] : []),
             ...(extraInfo?.trim() ? [extraInfo] : []),
         ] : [];
 

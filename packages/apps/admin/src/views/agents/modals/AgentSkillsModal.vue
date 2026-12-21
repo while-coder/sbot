@@ -206,7 +206,7 @@ defineExpose({ open })
         <!-- Global skills tab -->
         <template v-if="activeTab !== t('agents.skills_exclusive_tab')">
           <div class="picker-toolbar">
-            <SCheckCard v-model:checked="useAllSkills">{{ t('agents.use_all') }}</SCheckCard>
+            <SCheckCard v-model:checked="useAllSkills" class="picker-use-all">{{ t('agents.use_all') }}</SCheckCard>
             <SInput v-model:value="skillSearch" :placeholder="t('skills.search_placeholder')" size="small" style="flex:1" />
             <SButton type="primary" size="small" :disabled="!skillsChanged" @click="saveGlobalSkills">{{ t('common.save') }}</SButton>
             <span v-if="skillsChanged" class="picker-unsaved">{{ t('common.unsaved_changes') }}</span>
@@ -287,6 +287,10 @@ defineExpose({ open })
   align-items: center;
   gap: var(--sui-sp-3);
   margin-bottom: var(--sui-sp-4);
+}
+.picker-use-all {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .picker-unsaved {
   font-size: var(--sui-fs-sm);

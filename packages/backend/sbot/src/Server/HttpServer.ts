@@ -137,6 +137,13 @@ class HttpServer {
         // 桌面启动器等场景可通过 SBOT_HTTP_HOST 限定绑定地址；默认不传，保持绑全部网卡
         const host = process.env.SBOT_HTTP_HOST || undefined;
         server.listen(port, host, () => {
+            const address = server.address();
+            if (address && typeof address !== 'string') {
+                const localHost = address.family === 'IPv6'
+                    ? `[${address.address === '::' ? '::1' : address.address}]`
+                    : address.address === '0.0.0.0' ? '127.0.0.1' : address.address;
+                config.localApiOrigin = `http://${localHost}:${address.port}`;
+            }
             logger.info(`HTTP server started, admin UI available at: http://127.0.0.1:${port}`);
         });
 

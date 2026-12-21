@@ -1,19 +1,37 @@
 ---
 name: config-guide
-description: "用于查看、解释、新增或修改 sbot 运行时配置时使用，覆盖 ~/.sbot 下的 settings、models、savers、memoryProfiles、agendaProfiles、channels、agents、MCP、skills、profiles、plugins，以及配置字段归属和安全修改路径。仅在问题涉及 sbot 配置、配置文件、配置 API 或配置目录时触发；单纯查看聊天、会话内容、日志或实现细节时不要触发。"
+description: "查看和修改 sbot 配置。用户说修改我的工作目录、切换当前会话的智能体、更改当前智能体的模型或系统提示词、启用工具或技能、保存为专属技能、恢复频道默认设置时使用。也用于管理会话配置、频道、模型、存储、MCP、记忆和事项模板。"
 ---
 
 # sbot 配置指南
 
-把这个 skill 当成 sbot 配置的操作手册：先判断配置归属，再走对应 API 修改，最后验证运行时已刷新。不要把它当成完整 schema 文档；字段细节以运行时 API 和 `~/.sbot` 中的实际配置为准。
+用户提出明确的配置修改时，定位目标后执行修改并回读验证。仅在用户询问怎么操作时给出说明。
+
+## 修改当前会话
+
+1. 从系统提供的 `<sbot-session>` 读取 `apiOrigin`、`dbSessionId` 和 `agentId`。用该地址调用本机 sbot API，例如通过 `exec_command` 使用 `curl` 或 PowerShell 的 `Invoke-RestMethod`。响应体的 `success` 为 `true` 时读取 `data`。如果运行时信息缺失，使用已确认的本机实例和用户明确指定的会话；仍无法唯一定位时询问用户。会话数据库 ID、频道原始会话 ID 和 profile ID 各有用途。
+2. 调用 `GET /api/channel-sessions/:dbSessionId/effective-config`，读取 `session.channelId`、`profile.id` 和 `resolved`。用户说「我的工作目录」或「切换我的智能体」时，以当前会话为范围。用户明确要改频道默认值时，操作该频道的 `workPath` 或 `agent` 字段。
+3. 改当前会话时，先用 `GET /api/session-profiles/:profileId` 查看 `sessions`。若只有当前会话引用，调用 `PUT /api/session-profiles/:profileId`，只提交要改的字段。若配置由多个会话共用，确认用户要更新共用配置，还是为当前会话复制一份再改。`POST /api/channel-sessions/:dbSessionId/clone-profile` 会将当前会话切到新 profile，后续使用新的对话历史键。只有用户选择这个范围后才复制。直接 `PUT /api/channel-sessions/:dbSessionId` 只能修改会话名称、头像和 profile 绑定。
+4. 修改后重新读取 `effective-config`，核对 `resolved` 中的实际值，并说明新设置从下一轮请求起使用。
+
+| 用户意图 | 写入位置与内容 |
+| --- | --- |
+| 把我的工作目录改成某个目录 | 在 sbot 所在机器上确认目标绝对路径存在且为目录，再写入当前 profile 的 `workPath`。无效路径会让运行时回退到会话的资源目录 |
+| 把我的智能体换成指定智能体 | 先用 `GET /api/agents` 找到唯一 ID，再更新当前 profile 的 `agentId` |
+| 工作目录或智能体恢复默认 | 将当前 profile 的对应字段置为 `null`，回读继承到的频道值 |
+| 修改当前智能体的模型、提示词、工具或技能 | 用 `resolved.agentId` 获取智能体配置，验证引用，再提交更新后的完整配置。该智能体的其他使用方也会读到新配置 |
+| 把当前流程保存为专属技能 | 对 `resolved.agentId` 调用 `PUT /api/agents/:name/skills/:skillName`，提交包含 `name` 和 `description` 的完整 `SKILL.md`，再回读技能列表 |
+
+改频道默认值时，用 `GET /api/settings` 读取 `channels[session.channelId]`，合并目标字段后提交完整频道配置到 `PUT /api/settings/channels/:id`。已有同字段覆盖的会话继续采用自己的值。
 
 ## 核心规则
 
 1. 优先用 HTTP API 读写配置。API 会做字段清洗、分配 UUID、刷新缓存或重载运行实例。
-2. 只在排查、迁移、sbot 未启动、或用户明确要求直接改文件时写 `~/.sbot` 下的 JSON/Markdown；写完要说明可能需要重启或触发 reload。
+2. 直接修改配置文件前先核对运行实例使用的配置目录。开发模式使用 `~/.sbot-dev`，常规运行使用 `~/.sbot`。会话配置通过 HTTP API 写入。文件方式保存后根据配置项判断是否需要重启或重载。
 3. 读取配置时掩码展示 `apiKey`、`cloudflareToken`、headers 里的 token、MCP env 中的 secret 等敏感值。
 4. 改配置前先 `GET /api/settings` 或读对应 API，确认现有 id 和引用关系；不要凭名字猜 UUID。
 5. 改完至少验证一次：重新 GET 对应 API，或确认相关缓存/服务状态已更新。
+6. `PUT /api/agents/:id` 和标准 Settings CRUD 的 `PUT` 会整体替换配置。把修改合并进 API 读到的原值，保留其他字段。只向用户展示修改结果所需的字段。
 
 ## 运行目录
 
@@ -117,6 +135,7 @@ DELETE /api/agents/:id
 | --- | --- |
 | `single` | `name`, `type`, `model`, `systemPrompt`, `compactModel?`, `mcp?`, `mcpExclude?`, `mcpParams?`, `skills?`, `modelCallTimeout?`, `autoApprove*?`, `tags?` |
 | `react` | single 工具字段 + `agents: { id, desc }[]`，其中 `id` 指向其他 Agent |
+| `codex-cli` | `name`, `type`, `tags?`；模型和工具由本机 Codex CLI 配置决定 |
 
 旧 `generative` 配置需要先选择仍受支持的模式，再按该模式配置字段。迁移到 `single` 后应验证模型的流式调用与多模态输出。
 
@@ -191,7 +210,7 @@ DELETE /api/agents/:name/skills/:skillName
 
 `DELETE /api/skills/:name` 只删除 `~/.sbot/skills/<name>`，不会删内置、Agents 或 Claude Code 目录里的同名 skill。`PUT /api/agents/:name/skills/:skillName` 的 body 必须包含 `content`，写入 Agent 专属 `SKILL.md`。
 
-Agent 的 `skills` 字段从全局 skill 集合中筛选：`'*'` 表示全选，数组表示按 skill name 选择。Agent 专属 skills 不依赖这个筛选。
+Agent 的 `skills` 字段从全局 skill 集合中筛选：`'*'` 表示全选，数组表示按 skill name 选择。`skillsExclude` 只在 `'*'` 时有效。Agent 专属 skills 独立加载。新建 `single` 和 `react` 智能体时，未指定的 `mcp` 和 `skills` 默认使用 `'*'`。
 
 ## Channel、Session Profile、Web Profile
 
@@ -224,7 +243,7 @@ PUT    /api/session-profiles/:id
 DELETE /api/session-profiles/:id
 ```
 
-`/api/settings/profiles` 是 Web 管理界面的兼容入口：创建 Web session 并写一组初始 profile 字段。通用的 visible profile 管理走 `/api/session-profiles`。
+`/api/settings/profiles` 是 Web 管理界面的入口，可创建 Web 会话并写入初始 profile 字段。通用的 profile 更新走 `PUT /api/session-profiles/:id`。该接口接受独立和可见 profile 的 ID，只更新请求中传入的字段。
 
 ## Memory 与 Agenda
 
