@@ -56,6 +56,7 @@ interface AskToolQuestion {
 
 export type BuiltInToolDetail =
   | { kind: 'command'; command: string; cwd?: string }
+  | { kind: 'command-process'; process: string; wait?: string }
   | { kind: 'plan'; steps: TaskPlanStep[] }
   | { kind: 'files'; changes: ChangedFile[] }
   | { kind: 'agent'; agentId: string; task: string }
@@ -67,10 +68,31 @@ interface ToolPresentation {
   summary: string
   detail?: BuiltInToolDetail
   resultInDetail?: boolean
+  statusText?: string
 }
 
 function nonemptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
+}
+
+function commandProcessStatus(result: ChatMessage | undefined, labels: Required<ChatLabels>): string | undefined {
+  if (!result || result.status === 'running') return
+  const content = result.content
+  const text = typeof content === 'string' ? content
+    : Array.isArray(content) && content.length === 1 && content[0]?.type === 'text' ? content[0].text : undefined
+  if (typeof text !== 'string') return
+
+  // The process manager appends its final status after stdout and stderr.
+  const note = text.trimEnd().split(/\r?\n\r?\n/).pop() ?? ''
+  const exitCode = /^Process exited with code (-?\d+)$/.exec(note)
+  if (exitCode && (exitCode[1] !== '0' || result.status !== 'error')) {
+    return tpl(labels.toolProcessExitCode, { code: exitCode[1] })
+  }
+  const signal = /^Process terminated by signal (SIG[A-Z0-9]+)$/.exec(note)
+  if (signal) return tpl(labels.toolProcessExitSignal, { signal: signal[1] })
+  if (result.status !== 'error' && /^Process is still running\.\r?\nprocessId: \d+\r?\nCall write_stdin with this processId to read more output\.$/.test(note)) {
+    return labels.toolProcessRunning
+  }
 }
 
 function isChangedFile(value: unknown): value is ChangedFile {
@@ -154,6 +176,20 @@ export function presentToolCall(call: ToolCall, labels: Required<ChatLabels>, re
         title: labels.toolCommand,
         summary: command.trim().split(/\r?\n/, 1)[0],
         detail: { kind: 'command', command, cwd: nonemptyString(cwd) ? cwd : undefined },
+      }
+    }
+    case 'write_stdin': {
+      const terminate = args?.terminate === true
+      const title = terminate ? labels.toolTerminateProcess : labels.toolReadProcessOutput
+      if (typeof args?.processId !== 'number') return { title, summary: inlineArgs(call) }
+      const process = tpl(labels.toolProcessId, { id: args.processId })
+      const wait = !terminate && typeof args.yieldMs === 'number'
+        ? tpl(labels.toolProcessWait, { ms: args.yieldMs }) : undefined
+      return {
+        title,
+        summary: process,
+        detail: { kind: 'command-process', process, wait },
+        statusText: terminate ? undefined : commandProcessStatus(result, labels),
       }
     }
     case 'update_plan': {

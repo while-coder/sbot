@@ -180,11 +180,9 @@ fn candidate_ports() -> Vec<u16> {
     ports
 }
 
-/// 与 packages/backend/sbot/src/Core/Config.ts 对齐：dev 模式配置目录为 ~/.sbot-dev
+/// 与后端共用 ~/.sbot 配置目录。
 pub fn sbot_config_dir() -> Option<PathBuf> {
-    let home = home_dir()?;
-    let dir = if cfg!(debug_assertions) { ".sbot-dev" } else { ".sbot" };
-    Some(home.join(dir))
+    home_dir().map(|home| home.join(".sbot"))
 }
 
 fn home_dir() -> Option<PathBuf> {

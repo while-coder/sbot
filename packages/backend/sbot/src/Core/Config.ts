@@ -137,9 +137,7 @@ class Config {
     registerBuiltInSaverProviders();
     this.pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8'));
 
-    // 获取用户目录
-    const userHome = os.homedir();
-    this._configDir = path.join(userHome, isDev ? ".sbot-dev" : ".sbot");
+    this._configDir = path.join(os.homedir(), ".sbot");
 
     // 每次启动都生成示例配置文件
     this.createExampleSettings();

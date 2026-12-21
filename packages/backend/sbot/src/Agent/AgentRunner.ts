@@ -104,6 +104,7 @@ export class AgentRunner {
                 assetsDir,
                 assetsUrl,
                 workPath,
+                userSkillsDir: config.getSkillsPath(),
             }),
             ...(channelPrompt?.trim() ? [channelPrompt] : []),
         ] : [];

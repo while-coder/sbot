@@ -17,8 +17,7 @@ interface ProcessState {
 }
 
 function getPaths() {
-    const configDir = path.join(os.homedir(), process.env.NODE_ENV === "development" ? ".sbot-dev" : ".sbot");
-    const logsDir = path.join(configDir, "logs");
+    const logsDir = path.join(os.homedir(), ".sbot", "logs");
     fs.mkdirSync(logsDir, { recursive: true });
     return {
         log: path.join(logsDir, "process.log"),

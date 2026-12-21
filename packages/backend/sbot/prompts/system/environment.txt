@@ -4,12 +4,14 @@ vars:
   assetsDir: 资源文件目录绝对路径
   assetsUrl: 资源文件目录对外访问 URL 前缀
   workPath: Agent 工作目录绝对路径
+  userSkillsDir: 当前 sbot 实例的用户级技能安装目录
 
 ---
 <environment>
   <os>{os}</os>
   <paths>
     <working-directory dir="{workPath}">Your primary workspace. Scope file operations — read and write — here by default; go outside only when the user explicitly asks or the task cannot be done otherwise.</working-directory>
+    <user-skills-directory dir="{userSkillsDir}">Install third-party skills here by default, one subdirectory containing SKILL.md and its companion files per skill. Use the agent-specific or workspace skills directory when the user requests that scope. The sbot source and bundled skills directories are reserved for built-in skills.</user-skills-directory>
     <assets-root dir="{assetsDir}" url="{assetsUrl}">Everything under this root — at any depth — is served over HTTP at that url. Nothing outside it is served.</assets-root>
   </paths>
   <file-delivery>Saving a file under the assets root is the ONLY way to deliver it. Whenever you generate, export, or produce a file for the user (image, document, archive, report, etc.), save it — inside the working directory when that itself is under the assets root — and give the user its URL. Never send raw file content inline, never invent any other path or method.

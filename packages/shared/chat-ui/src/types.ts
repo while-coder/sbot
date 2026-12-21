@@ -148,6 +148,13 @@ export interface ChatLabels {
   toolCompleted?: string
   toolFailed?: string
   toolCommand?: string
+  toolReadProcessOutput?: string
+  toolTerminateProcess?: string
+  toolProcessId?: string
+  toolProcessWait?: string
+  toolProcessRunning?: string
+  toolProcessExitCode?: string
+  toolProcessExitSignal?: string
   toolPlanUpdate?: string
   toolPlanProgress?: string
   toolFileChange?: string

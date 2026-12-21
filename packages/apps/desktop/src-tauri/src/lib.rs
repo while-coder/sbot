@@ -184,6 +184,11 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     )?;
 
     // 编辑
+    // Windows 的预置菜单会拦截 Ctrl+C 并再次模拟该按键。让 WebView 直接接收快捷键。
+    #[cfg(target_os = "windows")]
+    let copy = MenuItem::with_id(app, "menu.copy", "复制", true, None::<&str>)?;
+    #[cfg(not(target_os = "windows"))]
+    let copy = PredefinedMenuItem::copy(app, Some("复制"))?;
     let edit = Submenu::with_items(
         app,
         "编辑",
@@ -193,7 +198,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &PredefinedMenuItem::redo(app, Some("重做"))?,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::cut(app, Some("剪切"))?,
-            &PredefinedMenuItem::copy(app, Some("复制"))?,
+            &copy,
             &PredefinedMenuItem::paste(app, Some("粘贴"))?,
             &PredefinedMenuItem::select_all(app, Some("全选"))?,
         ],
@@ -266,6 +271,12 @@ fn handle_menu_event(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
     let win = focused_window(app).or_else(|| app.get_webview_window("main"));
     match event.id().as_ref() {
         "menu.settings" => open_settings(app, None, false),
+        #[cfg(target_os = "windows")]
+        "menu.copy" => {
+            if let Some(win) = win {
+                let _ = win.eval("document.execCommand('copy')");
+            }
+        }
         "menu.reload" => {
             if let Some(win) = win {
                 let _ = win.reload();

@@ -206,7 +206,8 @@ const messageRows = computed(() => {
       const preview = result?.content !== presentation.summary && !resultDuplicatesDetail
         ? toolResultPreviewMap.value.get(call.id)
         : undefined
-      return { call, status, presentation, preview }
+      const terminalOutput = detail?.kind === 'command' || detail?.kind === 'command-process'
+      return { call, status, presentation, preview, terminalOutput }
     })
     const activeStatus = awaitingApproval ? 'toolPendingApproval'
       : awaitingAnswer ? 'toolAskWaiting' : running ? 'toolRunning' : undefined
@@ -295,7 +296,7 @@ function contentCharLen(content?: DisplayContent): number {
                 <span v-if="failed" class="tool-call-status" data-status="toolFailed">{{ tpl(L.toolFailedCount, { count: failed }) }}</span>
                 <span class="tool-call-chevron" aria-hidden="true"></span>
               </summary>
-              <div v-for="{ call: tc, status, presentation, preview } in tools" :key="tc.id" class="tool-call-item">
+              <div v-for="{ call: tc, status, presentation, preview, terminalOutput } in tools" :key="tc.id" class="tool-call-item">
                 <div class="tool-call-head" :class="{ expanded: isToolCallExpanded(tc.id) }">
                   <button
                     type="button"
@@ -309,7 +310,7 @@ function contentCharLen(content?: DisplayContent): number {
                       <span v-if="!isToolCallExpanded(tc.id) && presentation.summary" class="tool-call-inline-args" :title="presentation.summary">{{ presentation.summary }}</span>
                       <span v-if="!isToolCallExpanded(tc.id) && preview" class="tool-call-result-preview" :title="preview">{{ preview }}</span>
                     </span>
-                    <span class="tool-call-status" :data-status="status">{{ L[status] }}</span>
+                    <span class="tool-call-status" :data-status="status">{{ presentation.statusText ?? L[status] }}</span>
                     <span class="tool-call-chevron" aria-hidden="true"></span>
                   </button>
                   <button
@@ -350,9 +351,9 @@ function contentCharLen(content?: DisplayContent): number {
                     </div>
                     <template v-if="!isToolRunning(tc.id) && status !== 'toolAskAnswered'">
                       <div v-if="getContentParts(findToolResult(tc.id)!.message.content).length" class="tool-call-output"
-                        :class="{ 'tool-call-terminal': presentation.detail?.kind === 'command' }" role="group" tabindex="0" :aria-label="L.toolResult">
+                        :class="{ 'tool-call-terminal': terminalOutput }" role="group" tabindex="0" :aria-label="L.toolResult">
                         <ContentParts :content="findToolResult(tc.id)!.message.content"
-                          :plain="presentation.resultInDetail || presentation.detail?.kind === 'command'" text-class="md-content tool-result-content"
+                          :plain="presentation.resultInDetail || terminalOutput" text-class="md-content tool-result-content"
                           @open-image="openLightbox" />
                       </div>
                       <p v-else class="tool-call-empty">{{ L.toolEmptyResult }}</p>

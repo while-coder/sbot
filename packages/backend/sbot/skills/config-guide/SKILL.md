@@ -27,7 +27,7 @@ description: "查看和修改 sbot 配置。用户说修改我的工作目录、
 ## 核心规则
 
 1. 优先用 HTTP API 读写配置。API 会做字段清洗、分配 UUID、刷新缓存或重载运行实例。
-2. 直接修改配置文件前先核对运行实例使用的配置目录。开发模式使用 `~/.sbot-dev`，常规运行使用 `~/.sbot`。会话配置通过 HTTP API 写入。文件方式保存后根据配置项判断是否需要重启或重载。
+2. 直接修改配置文件前先核对运行实例所在用户的 `~/.sbot` 目录。会话配置通过 HTTP API 写入。文件方式保存后根据配置项判断是否需要重启或重载。
 3. 读取配置时掩码展示 `apiKey`、`cloudflareToken`、headers 里的 token、MCP env 中的 secret 等敏感值。
 4. 改配置前先 `GET /api/settings` 或读对应 API，确认现有 id 和引用关系；不要凭名字猜 UUID。
 5. 改完至少验证一次：重新 GET 对应 API，或确认相关缓存/服务状态已更新。
@@ -184,6 +184,10 @@ GET    /api/agents/:name/mcp/:id/details
 MCP entry 常见字段：`type` (`stdio`/`http`/`sse`), `command`, `args`, `env`, `url`, `headers`, `cwd`, `toolTimeout`。
 
 ## Skills
+
+用户要求安装第三方技能时，默认把完整技能目录放到 `~/.sbot/skills` 下，结构为 `<技能目录名>/SKILL.md`。以运行环境中 `<user-skills-directory>` 给出的绝对路径为准，即使工作目录是 sbot 仓库，也不要写入源码的 `packages/backend/sbot/skills` 或打包产物的内置技能目录。
+
+安装时保留 `SKILL.md` 引用的子目录和配套文件。只有用户明确要求专属或项目级安装时，才改用当前智能体的 `agents/<id>/skills` 或当前工作目录的 `.skills`。安装后检查 `SKILL.md` 的 `name` 和路径，配置技能时使用该名称；直接安装到用户目录后，管理界面的全局列表可能需要服务重启才能重新扫描。
 
 全局 skill 可见来源不止 `~/.sbot/skills`。服务会扫描：
 

@@ -38,7 +38,7 @@ defineExpose({ open })
 </script>
 
 <template>
-  <SModal v-model:show="visible" :title="skillName" width="xl" class="skill-viewer-modal-box">
+  <SModal v-model:show="visible" :title="skillName" width="xl" class="skill-viewer-modal" fill-height :body-scrollable="false">
     <div v-if="skillBadge" style="margin-bottom:8px">
       <span :style="`font-size:10px;padding:1px 6px;border-radius:8px;font-weight:600;${sourceBadgeStyle(skillBadge)}`">{{ skillBadge }}</span>
     </div>
@@ -59,17 +59,11 @@ defineExpose({ open })
   </SModal>
 </template>
 
-<style>
-.s-modal-box.skill-viewer-modal-box {
-  height: 88vh;
+<style scoped>
+:global(.skill-viewer-modal > .s-modal-box > .s-modal-body) {
+  flex: 1;
 }
-.s-modal-box.skill-viewer-modal-box > .s-modal-body {
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  overflow: hidden;
-}
-.s-modal-box.skill-viewer-modal-box > .s-modal-body > .skill-viewer-body {
+.skill-viewer-body {
   flex: 1;
   display: flex;
   min-height: 0;
