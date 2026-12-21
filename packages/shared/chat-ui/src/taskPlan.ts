@@ -1,5 +1,7 @@
 import { MessageKind, MessageRole, type StoredMessage } from './types'
 
+export const UPDATE_PLAN_TOOL_NAME = 'update_plan'
+
 export interface TaskPlanStep {
   step: string
   status: 'pending' | 'in_progress' | 'completed'
@@ -30,7 +32,7 @@ export function latestTaskPlan(messages: StoredMessage[]) {
     const calls = message.role === MessageRole.AI ? message.tool_calls ?? [] : []
     for (let callIndex = calls.length - 1; callIndex >= 0; callIndex--) {
       const call = calls[callIndex]
-      if (call.name !== 'update_plan') continue
+      if (call.name !== UPDATE_PLAN_TOOL_NAME) continue
       const result = results.get(call.id)
       if (!result) continue
       try {

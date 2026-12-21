@@ -21,6 +21,7 @@ function rowKindClass(m: StoredMessage) {
 }
 import { fmtTs, fmtDateSep, getContentParts } from '../messageRender'
 import { presentToolCall, resultPreviewFromMessage, toolCountLabel } from '../toolCallFormat'
+import { UPDATE_PLAN_TOOL_NAME } from '../taskPlan'
 import { resolveLabels, tpl } from '../labels'
 import BuiltInToolArgs from './BuiltInToolArgs.vue'
 import ContentParts from './_ContentParts.vue'
@@ -162,18 +163,22 @@ function isEmbeddedTool(msg: StoredMessage): boolean {
 }
 
 const messageRows = computed(() => {
-  const rows: { msg: StoredMessage; key: string; dateSep: boolean; calls: ToolCall[] }[] = []
+  const rows: { msg: StoredMessage; key: string; dateSep: boolean; showMessage: boolean; calls: ToolCall[] }[] = []
   for (const [index, msg] of props.messages.entries()) {
     const dateSep = showDateSep(index)
-    if (isEmbeddedTool(msg) && !dateSep) continue
+    const allCalls = msg.message.role === MessageRole.AI ? msg.message.tool_calls ?? [] : []
+    const calls = allCalls.filter(call => call.name !== UPDATE_PLAN_TOOL_NAME)
+    const hasContent = getContentParts(msg.message.content).length > 0
+    const planOnly = allCalls.length > 0 && !calls.length && !hasContent
+    const showMessage = !planOnly && !isEmbeddedTool(msg)
+    if (!showMessage && !dateSep) continue
 
-    const calls = msg.message.role === MessageRole.AI ? msg.message.tool_calls ?? [] : []
     const previous = rows.at(-1)
-    if (calls.length && previous?.calls.length && !dateSep && !getContentParts(msg.message.content).length
+    if (calls.length && previous?.calls.length && !dateSep && !hasContent
       && msg.kind === previous.msg.kind && msg.taskId === previous.msg.taskId && msg.thinkId === previous.msg.thinkId) {
       for (const call of calls) previous.calls.push(call)
     } else {
-      rows.push({ msg, key: messageKey(msg, index), dateSep, calls: [...calls] })
+      rows.push({ msg, key: messageKey(msg, index), dateSep, showMessage, calls })
     }
   }
 
@@ -233,12 +238,12 @@ function contentCharLen(content?: DisplayContent): number {
   <div class="chatui-messages">
     <div v-if="messages.length === 0 && !isStreaming" class="chatui-empty">{{ L.noHistory }}</div>
 
-    <template v-for="{ msg, key, dateSep, tools, summary, failed, activeStatus } in messageRows" :key="key">
+    <template v-for="{ msg, key, dateSep, showMessage, tools, summary, failed, activeStatus } in messageRows" :key="key">
       <div v-if="dateSep" class="chatui-date-sep">
         <span>{{ fmtDateSep(msg.createdAt, L.dateToday, L.dateYesterday) }}</span>
       </div>
 
-      <template v-if="!isEmbeddedTool(msg)">
+      <template v-if="showMessage">
         <!-- Human message -->
         <div v-if="msg.message.role === MessageRole.Human" class="msg-row human" :class="rowKindClass(msg)">
           <div class="msg-bubble human">
