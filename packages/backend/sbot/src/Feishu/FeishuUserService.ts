@@ -12,10 +12,16 @@ const userSend = ['im:message', 'im:message.send_as_user'];
 const botSend = ['im:message:send_as_bot'];
 const details = {
     get_group: ['im:chat:read'],
-    get_user: [
-        'contact:contact.base:readonly', 'contact:user.base:readonly',
-        'contact:user.email:readonly', 'contact:user.employee:readonly', 'contact:user.phone:readonly',
-    ],
+    get_user: ['contact:contact.base:readonly', 'contact:user.base:readonly'],
+    user_email: ['contact:user.email:readonly'],
+    user_employee: ['contact:user.employee:readonly'],
+    user_phone: ['contact:user.phone:readonly'],
+};
+const optionalFields = {
+    user_email: ['email'],
+    user_employee: ['status', 'city', 'country', 'work_station', 'join_time', 'is_tenant_manager',
+        'employee_no', 'employee_type', 'custom_attrs', 'enterprise_email', 'job_title'],
+    user_phone: ['mobile', 'mobile_visible'],
 };
 const scopeMap = {
     app: { chats: ['im:chat:read'], users: ['contact:user.id:readonly'], ...details, text: botSend, file: [...botSend, 'im:resource'] },
@@ -29,6 +35,9 @@ function selection(input: any): Selection {
     function actions(value: unknown): Action[] {
         if (!Array.isArray(value) || value.some(item => typeof item !== 'string' || !Object.hasOwn(scopeMap.app, item))) {
             throw new FeishuError('Invalid Feishu feature selection');
+        }
+        if (!value.includes('get_user') && value.some(item => Object.hasOwn(optionalFields, item))) {
+            throw new FeishuError('Enable user details before selecting additional fields');
         }
         return [...new Set<Action>(value)];
     }
@@ -441,7 +450,14 @@ export class FeishuUserService {
                 const { data } = await call(url, 'get user', { headers, signal });
                 check(identity, 'get_user', signal);
                 if (!data?.user) throw new FeishuError('Feishu returned no user details');
-                return data.user;
+                // App credentials and reused grants can cover more fields than the current selection.
+                const profile = { ...data.user };
+                for (const option of Object.keys(optionalFields) as (keyof typeof optionalFields)[]) {
+                    if (!enabled[identity].includes(option)) {
+                        for (const field of optionalFields[option]) delete profile[field];
+                    }
+                }
+                return profile;
             },
             getGroup: async (identity: Identity, chatId: string, signal?: AbortSignal) => {
                 const headers = await access(identity, 'get_group', signal);

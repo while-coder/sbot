@@ -4,7 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { SButton, SCard, SInput, SPageContent, SPageToolbar } from '@qingfeng346/ui-kit'
 
 const roles = ['app', 'user'] as const
-const actions = ['chats', 'users', 'get_group', 'get_user', 'text', 'file'] as const
+const userFields = ['user_email', 'user_employee', 'user_phone'] as const
+const actions = ['chats', 'users', 'get_group', 'get_user', ...userFields, 'text', 'file'] as const
 type Role = typeof roles[number]
 type Action = typeof actions[number]
 type Features = Record<Role, Action[]> & { refresh: boolean }
@@ -33,6 +34,14 @@ const needsSecret = computed(() => appId.value.trim() !== status.value?.appId)
 const editing = computed(() => !status.value?.appId || editingApp.value)
 
 const selectedFeatures = computed(() => choosing.value ? features.value : status.value?.features ?? features.value)
+
+const isUserField = (action: Action) => userFields.some(field => field === action)
+
+for (const role of roles) {
+  watch(() => features.value[role].includes('get_user'), enabled => {
+    if (!enabled) features.value[role] = features.value[role].filter(action => !isUserField(action))
+  })
+}
 
 function resetForm() {
   appId.value = status.value?.appId ?? ''
@@ -171,7 +180,8 @@ function disconnect(clear: boolean) {
             <section v-for="role in roles" :key="role">
               <strong>{{ t('feishu.role_' + role) }}</strong>
               <template v-for="action in actions" :key="action">
-                <div v-if="choosing || selectedFeatures[role].includes(action)" class="permission-feature">
+                <div v-if="choosing ? !isUserField(action) || selectedFeatures[role].includes('get_user') : selectedFeatures[role].includes(action)"
+                  class="permission-feature" :class="{ 'user-field': isUserField(action) }">
                   <label>
                     <input v-if="choosing" v-model="features[role]" type="checkbox" :value="action" :disabled="busy"
                       :aria-describedby="selectedFeatures[role].includes(action) ? `feishu-scopes-${role}-${action}` : undefined">
@@ -264,7 +274,8 @@ function disconnect(clear: boolean) {
   border-radius: var(--sui-radius-sm);
 }
 .permissions label { display: flex; align-items: center; gap: var(--sui-sp-2); }
-.permission-feature + .permission-feature {
+.user-field { padding-inline-start: 1.25rem; }
+.permission-feature + .permission-feature:not(.user-field) {
   border-top: 1px solid var(--sui-border);
   padding-top: var(--sui-sp-2);
 }
