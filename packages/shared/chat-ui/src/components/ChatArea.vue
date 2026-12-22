@@ -263,6 +263,7 @@ defineExpose({ scrollToBottom, focusInput })
 
     <!-- Input bar (card) -->
     <div class="chatui-input-wrap" :class="{ 'chatui-compact': isCompact }">
+      <slot name="task-plan" />
       <p v-if="sendError" class="chatui-send-error" role="alert">{{ sendError }}</p>
       <p v-if="isDraft && isSubmitting" class="chatui-attachment-status" role="status">{{ L.loading }}</p>
       <div v-if="pendingToolCall" class="chatui-input-approval">
@@ -487,6 +488,7 @@ defineExpose({ scrollToBottom, focusInput })
   border-top: 1px solid var(--chatui-border);
 }
 .chatui-input-wrap.chatui-compact { padding: 8px; }
+.chatui-input-wrap :deep(.chatui-task-plan) { margin-bottom: 10px; }
 .chatui-input-approval {
   margin-bottom: 8px;
   overflow: hidden;

@@ -7,6 +7,7 @@ tsconfig.tsbuildinfo
 debug/
 dist/
 /.codegraph
+/packages/backend/llm/scorpio.llm/src/assets/models-dev.snapshot.json
 
 # Secrets — never commit (release.jks, keystore.properties, tauri-updater.key, etc.)
 /secrets/

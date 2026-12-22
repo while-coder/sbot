@@ -1,6 +1,5 @@
 import * as Lark from "@larksuiteoapi/node-sdk";
 import { LarkActionArgs, LarkMessageArgs, LarkSessionHandler } from "./LarkSessionHandler";
-import type { LarkChatProvider } from "./LarkChatProvider";
 import { IChannelService, ChannelSessionHandler, SessionService, TimeUtils, parseJson, readMediaAsContentPart, incomingFileAttachment, formatError, type ILogger, type MessageContent } from "channel.base";
 import fs from 'fs/promises';
 import os from 'os';
@@ -126,7 +125,6 @@ export interface LarkServiceOptions {
 
 
 export class LarkService implements IChannelService {
-  readonly askCards = new Map<string, { id: string; provider: LarkChatProvider }>();
   // 速率限制：1000 次/分钟、50 次/秒，固定间隔 200ms
   private lastCallTime = 0;
   private readonly callInterval = 200; // ms
@@ -613,7 +611,7 @@ export class LarkService implements IChannelService {
         try {
           const {
             event_id,
-            action: { form_value, value },
+            action: { value },
             operator,
             context: {
               open_chat_id,
@@ -627,7 +625,7 @@ export class LarkService implements IChannelService {
             this.getUserInfo(userId),
             this.getChatInfo(open_chat_id),
           ]);
-          await this.onTriggerAction(userId, userInfo, chatInfo, { event_id, sessionId: open_chat_id, userOpenId: operator.open_id, code: value.code, data: value.data, form_value })
+          await this.onTriggerAction(userId, userInfo, chatInfo, { event_id, sessionId: open_chat_id, userOpenId: operator.open_id, code: value.code, data: value.data })
         } catch (e: any) {
           this.logger?.error(`Card Action error: ${e.stack}`);
         }

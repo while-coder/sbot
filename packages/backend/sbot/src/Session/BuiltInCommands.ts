@@ -2,6 +2,7 @@ import path from "path"
 import fs from "fs/promises"
 import { Command, Arg, Option, Parsers, CommandContext, ICommand, ConversationCompactor, GlobalLoggerService, MessageRole, formatError, type StoredMessage, type MessageContent } from "scorpio.ai"
 import { SessionService } from "channel.base"
+import { WEB_CHANNEL_ID } from "@sbot/shared"
 import { channelDataService, type EffectiveSession } from "./ChannelDataService"
 import { database } from "../Core/Database"
 import { SaverPool } from "../Agent/SaverPool"
@@ -284,7 +285,9 @@ export class StatusCommand implements ICommand {
         lines.push(mdItem('Memory Profile', mdWithChannelDefaultUsage(mdOptionalRef(resolved.memory, memory?.name, !!memory, memory ? ` · ${mdEnabled(memory.enabled)}` : ''), profile.memory, channel?.memory)));
         lines.push(mdItem('Agenda Profile', mdWithChannelDefaultUsage(mdOptionalRef(resolved.agenda, agenda?.name, !!agenda, agenda ? ` · ${mdEnabled(agenda.enabled)}` : ''), profile.agenda, channel?.agenda)));
         lines.push(mdItem('工作目录', mdMaybeCode(resolved.workPath, '(未设置)')));
-        lines.push(mdItem('自动批准全部工具', resolved.autoApproveAllTools ? '开' : '关'));
+        if (eff.session.channelId === WEB_CHANNEL_ID) {
+            lines.push(mdItem('自动批准全部工具', resolved.autoApproveAllTools ? '开' : '关'));
+        }
         lines.push(mdItem('Token', `累计 ${profile.totalTokens}，上轮 ${profile.lastTotalTokens}`));
 
         return lines.join('\n');
@@ -593,6 +596,7 @@ export class AutoApproveCommand implements ICommand {
     async execute(): Promise<string> {
         const eff = await resolveEff(this._context);
         if (!eff) return mdTitle('无法识别当前会话上下文');
+        if (eff.session.channelId !== WEB_CHANNEL_ID) return mdTitle('此命令仅在 Web 频道可用');
         const { resolved, profile } = eff;
 
         const toggle = parseToggle(this.value);

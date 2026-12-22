@@ -3,14 +3,16 @@ import { computed, ref } from 'vue'
 import GeneralPage from './pages/GeneralPage.vue'
 import ModelsPage from './pages/ModelsPage.vue'
 import AboutPage from './pages/AboutPage.vue'
+import RemotePage from './pages/RemotePage.vue'
 
-type PageKey = 'general' | 'models' | 'about'
+type PageKey = 'general' | 'models' | 'remote' | 'about'
 
 const props = defineProps<{ initialPage?: PageKey; backendReady: boolean }>()
 
 const NAV: Array<{ key: PageKey; label: string; desc: string }> = [
   { key: 'general', label: '常规', desc: '外观与基础行为' },
   { key: 'models', label: '模型', desc: 'LLM 模型接入' },
+  { key: 'remote', label: '远程连接', desc: '允许同一局域网的 App 连接此电脑' },
   { key: 'about', label: '关于', desc: '版本与诊断' },
 ]
 
@@ -44,6 +46,7 @@ const activeInfo = computed(() => NAV.find(n => n.key === active.value) ?? NAV[0
       <div class="pages">
         <template v-if="backendReady">
           <GeneralPage v-show="active === 'general'" />
+          <RemotePage v-if="active === 'remote'" />
           <ModelsPage v-show="active === 'models'" />
         </template>
         <AboutPage v-if="active === 'about'" />

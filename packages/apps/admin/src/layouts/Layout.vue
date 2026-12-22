@@ -86,6 +86,7 @@ const menuGroups = [
     label: 'nav.group_basics',
     items: [
       { label: 'nav.settings', key: 'settings', icon: 'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4' },
+      { label: 'nav.feishu', key: 'feishu', icon: 'm3 11 17-7-5 16-4-7-8-2Zm8 2 9-9' },
     ],
   },
   {

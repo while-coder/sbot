@@ -37,7 +37,7 @@ function close() {
 </script>
 
 <template>
-  <SModal :visible="visible" :title="title" width="lg" @update:visible="emit('update:visible', $event)" @close="close">
+  <SModal :visible="visible" :title="loading ? title : `${title} (${tools.length})`" width="lg" @update:visible="emit('update:visible', $event)" @close="close">
     <div v-if="loading" class="tools-loading">{{ t('mcp.connecting') }}</div>
     <template v-else>
       <div v-if="tools.length === 0" class="tools-loading">{{ t('mcp.no_tools') }}</div>

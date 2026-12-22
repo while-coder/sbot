@@ -1,4 +1,4 @@
-import { ApprovalTimeoutValue, IntentFilterMode } from "@sbot/shared";
+import { ApprovalTimeoutValue, IntentFilterMode, WEB_CHANNEL_ID } from "@sbot/shared";
 import {
     database,
     type ChannelSessionRow,
@@ -128,21 +128,22 @@ export class ChannelDataService {
         const profile = await this.getProfile(session.profileId);
         if (!profile) throw new Error(`SessionProfile not found: session.id=${session.id}, profileId=${session.profileId}`);
         const channel = config.getChannel(session.channelId);
+        const isWeb = session.channelId === WEB_CHANNEL_ID;
 
         const resolved: EffectiveSessionResolved = {
             agentId: profile.agentId ?? channel?.agent ?? "",
             saver: profile.saver ?? channel?.saver ?? "",
             threadKey: String(profile.id),
             workPath: profile.workPath ?? channel?.workPath ?? undefined,
-            streamVerbose: profile.streamVerbose ?? channel?.streamVerbose ?? undefined,
-            autoApproveAllTools: profile.autoApproveAllTools ?? channel?.autoApproveAllTools ?? undefined,
+            streamVerbose: isWeb ? true : profile.streamVerbose ?? channel?.streamVerbose ?? undefined,
+            autoApproveAllTools: isWeb ? profile.autoApproveAllTools ?? channel?.autoApproveAllTools ?? undefined : undefined,
             disableWorkspaceContext: profile.disableWorkspaceContext ?? channel?.disableWorkspaceContext ?? undefined,
             disableWorkspaceSkills: profile.disableWorkspaceSkills ?? channel?.disableWorkspaceSkills ?? undefined,
             disableWorkspaceMcp: profile.disableWorkspaceMcp ?? channel?.disableWorkspaceMcp ?? undefined,
-            approvalTimeout: profile.approvalTimeout ?? channel?.approvalTimeout ?? undefined,
-            approvalTimeoutValue: profile.approvalTimeoutValue ?? channel?.approvalTimeoutValue ?? undefined,
-            askTimeout: profile.askTimeout ?? channel?.askTimeout ?? undefined,
-            askTimeoutMessage: profile.askTimeoutMessage ?? channel?.askTimeoutMessage ?? undefined,
+            approvalTimeout: isWeb ? profile.approvalTimeout ?? channel?.approvalTimeout ?? undefined : undefined,
+            approvalTimeoutValue: isWeb ? profile.approvalTimeoutValue ?? channel?.approvalTimeoutValue ?? undefined : undefined,
+            askTimeout: isWeb ? profile.askTimeout ?? channel?.askTimeout ?? undefined : undefined,
+            askTimeoutMessage: isWeb ? profile.askTimeoutMessage ?? channel?.askTimeoutMessage ?? undefined : undefined,
             intentFilterMode: profile.intentFilterMode ?? channel?.intentFilterMode ?? IntentFilterMode.Auto,
             intentModel: profile.intentModel ?? channel?.intentModel ?? undefined,
             intentPrompt: profile.intentPrompt ?? channel?.intentPrompt ?? undefined,

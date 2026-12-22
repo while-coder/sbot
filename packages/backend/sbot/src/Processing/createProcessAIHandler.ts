@@ -33,7 +33,7 @@ export function createProcessAIHandler(): ProcessAIHandler {
         const saverId = resolved.saver;
         let workPath = args.workPath || resolved.workPath;
         const autoApproveAllTools = resolved.autoApproveAllTools ?? false;
-        const streamVerbose = resolved.streamVerbose ?? (channelId === WEB_CHANNEL_ID);
+        const streamVerbose = resolved.streamVerbose ?? false;
         const approvalTimeout = resolved.approvalTimeout ?? 0;
         const approvalTimeoutValue = resolved.approvalTimeoutValue;
         const askTimeout = resolved.askTimeout ?? 0;
@@ -58,11 +58,12 @@ export function createProcessAIHandler(): ProcessAIHandler {
         sessionHandler.askTimeoutMessage = askTimeoutMessage || 'User did not answer within the allotted time';
 
         const headless: boolean = args?.headless ?? false;
-        const supportsTaskPlan = !headless && channelId === WEB_CHANNEL_ID;
+        const webInteractive = !headless && channelId === WEB_CHANNEL_ID;
+        const supportsTaskPlan = webInteractive;
         const extraAgentTools = args?.agentTools;
         let baseTools = useSbotRuntime ? await sessionHandler.buildAgentTools(args) : [];
         const whitelist: string[] | undefined = args?.toolWhitelist ?? channel.tools;
-        const askEnabled = useSbotRuntime && !headless && sessionHandler.supportsAsk && (whitelist === undefined || whitelist.includes(ASK_TOOL_NAME));
+        const askEnabled = useSbotRuntime && webInteractive && sessionHandler.supportsAsk && (whitelist === undefined || whitelist.includes(ASK_TOOL_NAME));
         if (whitelist !== undefined && baseTools?.length) {
             const allowedSet = new Set(whitelist);
             baseTools = baseTools.filter(t => allowedSet.has(t.name));
@@ -71,7 +72,12 @@ export function createProcessAIHandler(): ProcessAIHandler {
 
         const approveTool = headless
             ? async () => ToolApproval.Allow
-            : buildExecuteTool(sessionHandler.session, agentId, autoApproveAllTools, (tc, signal) => sessionHandler.executeApproval(tc, signal));
+            : buildExecuteTool(
+                webInteractive ? sessionHandler.session : undefined,
+                agentId,
+                autoApproveAllTools,
+                webInteractive ? (call, signal) => sessionHandler.executeApproval(call, signal) : async () => ToolApproval.Deny,
+            );
 
         let usageContext: UsageContext;
         try {
@@ -120,7 +126,7 @@ export function createProcessAIHandler(): ProcessAIHandler {
         const onStreamMessage = verbose
             ? (msg: ChatMessage) => sessionHandler.onStreamMessage(msg, args)
             : undefined;
-        const webInteractive = !headless && channelId === WEB_CHANNEL_ID;
+        const feishu = webInteractive ? (args as ChannelRouteArgs).feishu : undefined;
 
         const showAsk = async (ask: PendingAsk) => {
             args.registerAskFollowUps?.();
@@ -140,7 +146,12 @@ export function createProcessAIHandler(): ProcessAIHandler {
             const history = await handle.saver.getMessages();
             const pending = await loadPendingAsk(handle.saver, history);
             if (submission && (pending?.id !== submission.id || pending.dbSessionId !== dbSessionId)) return;
-            if (pending) {
+            if (pending && channelId !== WEB_CHANNEL_ID && pending.dbSessionId === dbSessionId) {
+                const result = await saveAskResult(handle.saver, pending, { id: pending.id, reason: 'cancelled' });
+                sessionManager.cancelAskTimeout(pending.id);
+                if (!pending.result) await publishMessage(result);
+                submission = undefined;
+            } else if (pending) {
                 if (headless) throw new Error('The scheduled task could not run while the session was waiting for an answer.');
                 if (pending.dbSessionId !== dbSessionId) {
                     throw new Error("This conversation is waiting for an answer in the original channel.");
@@ -247,6 +258,11 @@ export function createProcessAIHandler(): ProcessAIHandler {
                 disableWorkspaceSkills,
                 disableWorkspaceMcp,
                 agentTools,
+                feishu: feishu ? {
+                    turn: feishu,
+                    whitelist,
+                    timeoutMs: sessionHandler.approvalTimeoutMs,
+                } : undefined,
                 memoryId: resolved.memory,
                 agendaId: resolved.agenda,
             });

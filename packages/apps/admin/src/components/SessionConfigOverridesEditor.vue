@@ -9,6 +9,7 @@ interface Option { id: string; label: string; type?: string }
 
 defineProps<{
   modelValue: SessionOverrides
+  channelType?: string
   defaultOpenSections?: DataConfigSection[]
   sources?: Partial<Record<keyof SessionOverrides, ConfigSource>>
   resolved?: Partial<Record<keyof SessionOverrides, any>>
@@ -29,6 +30,7 @@ defineEmits<{
   <SessionDataConfigEditor
     :model-value="modelValue"
     mode="profile"
+    :channel-type="channelType"
     :default-open-sections="defaultOpenSections"
     :sources="sources"
     :resolved="resolved"

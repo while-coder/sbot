@@ -6,7 +6,7 @@
   "sbotVersion": "0.3.0",
   "scripts": {
     "build:base": "pnpm --filter scorpio.di run build && pnpm --filter scorpio.llm run build && pnpm --filter scorpio.command run build && pnpm --filter scorpio.ai run build",
-    "build:llm": "node scripts/fetch-models-dev.js && pnpm --filter scorpio.llm run build && pnpm --filter scorpio.llm.openai run build && pnpm --filter scorpio.llm.anthropic run build && pnpm --filter scorpio.llm.gemini run build && pnpm --filter scorpio.llm.ollama run build",
+    "build:llm": "pnpm --filter scorpio.llm run build && pnpm --filter scorpio.llm.openai run build && pnpm --filter scorpio.llm.anthropic run build && pnpm --filter scorpio.llm.gemini run build && pnpm --filter scorpio.llm.ollama run build",
     "build:saver": "pnpm --filter scorpio.saver run build && pnpm --filter scorpio.saver.file run build && pnpm --filter scorpio.saver.sqlite run build",
     "build:schema": "pnpm --filter plugin.schema run build && pnpm --filter @sbot/shared run build",
     "build:agents": "pnpm --filter agent.skill run build && pnpm --filter agent.agenda run build && pnpm --filter agent.memory run build && pnpm --filter agent.scratchpad run build",
@@ -50,7 +50,6 @@
 
     "sync:versions": "node scripts/sync-versions.js",
     "sync:icons": "node scripts/sync-icons.js",
-    "sync:models": "node scripts/fetch-models-dev.js",
 
     "docker:sbot": "pnpm run build:sbot && node packages/backend/sbot/scripts/docker.js build && node packages/backend/sbot/scripts/docker.js save",
     "docker:sbot:publish": "pnpm run build:sbot && node packages/backend/sbot/scripts/docker.js build && node packages/backend/sbot/scripts/docker.js publish"

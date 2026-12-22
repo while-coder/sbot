@@ -20,7 +20,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{ openImage: [url: string] }>()
 
-const baseUrl = inject<Ref<string> | null>('chatBaseUrl', null)
+const baseUrl = inject<Ref<string> | null>('chatMediaBaseUrl', null)
 const renderedParts = computed<RenderedDisplayPart[]>(() =>
   getContentParts(props.content).map((part) => {
     if (part.url) return { ...part, url: resolveAssetUrl(part.url, baseUrl?.value ?? '') }

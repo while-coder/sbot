@@ -36,6 +36,32 @@ function saveRemotes(list: RemoteEntry[]) {
   writeStorage(REMOTES_KEY, JSON.stringify(list))
 }
 
+const promptHost = ref('')
+const password = ref('')
+let answer: ((value: string) => void) | undefined
+
+function finishPrompt(value: string) {
+  answer?.(value)
+  answer = undefined
+  promptHost.value = ''
+  password.value = ''
+}
+
+async function connectDesktop(baseUrl: string) {
+  promptHost.value = baseUrl
+  const value = await new Promise<string>(resolve => { answer = resolve })
+  if (!value) throw new Error('已取消连接')
+  const response = await fetch(baseUrl + '/desktop/login', {
+    method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: value }),
+  })
+  if (response.status === 429) throw Error('尝试过于频繁，请稍后再试')
+  if (!response.ok) throw Error('访问密码错误')
+  const transport = new WebSocketTransport(baseUrl, undefined, await response.json())
+  await transport.getSettings()
+  return transport
+}
+
 const {
   remotes,
   phase,
@@ -50,6 +76,7 @@ const {
   removeRemote,
   switchServer,
 } = useServerSelection<WebSocketTransport>({
+  formatConnectError: (url, error) => error instanceof Error && !(error instanceof TypeError) ? error.message : '无法连接服务器 ' + url,
   initialRemotes: loadRemotes(),
   adapter: {
     saveRemotes,
@@ -60,6 +87,7 @@ const {
         return nextTransport
       } catch (error) {
         nextTransport.disconnect()
+        if ((error as { desktop?: boolean })?.desktop) return connectDesktop(baseUrl)
         throw error
       }
     },
@@ -115,6 +143,15 @@ onUnmounted(removeSystemThemeListener)
 <template>
   <div class="desktop-app">
     <SMessageHost confirm-text="确定" cancel-text="取消" />
+    <div v-if="promptHost" class="password-mask">
+      <form @submit.prevent="finishPrompt(password)">
+        <strong>连接 {{ promptHost }}</strong>
+        <span v-if="promptHost.startsWith('http:')">连接未加密，请确认网络和地址可信。</span>
+        <input v-model="password" type="password" placeholder="Desktop 访问密码" autofocus />
+        <button :disabled="!password">连接</button>
+        <button type="button" @click="finishPrompt('')">取消</button>
+      </form>
+    </div>
     <ServerChatShell
       :phase="phase"
       :remotes="remotes"
@@ -153,6 +190,9 @@ body {
 </style>
 
 <style scoped>
+.password-mask { position: fixed; inset: 0; background: #0006; z-index: 20; display: grid; place-items: center; }
+form { color: var(--chatui-fg); display: grid; gap: 12px; padding: 20px; background: var(--chatui-bg); border-radius: 12px; max-width: 90vw; overflow-wrap: anywhere; }
+form input, form button { color: inherit; background: var(--chatui-bg); border: 1px solid var(--chatui-border); border-radius: 6px; padding: 8px; font: inherit; }
 .desktop-app {
   height: 100vh;
   display: flex;

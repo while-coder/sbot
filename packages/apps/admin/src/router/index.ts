@@ -9,6 +9,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/layouts/Layout.vue'),
     children: [
       { path: '', name: 'settings', component: () => import('@/views/SettingsView.vue') },
+      { path: 'feishu', name: 'feishu', component: () => import('@/views/admin/FeishuView.vue') },
       { path: 'channels', name: 'channels', alias: '/channels', component: () => import('@/views/chat/ChannelsView.vue') },
       { path: 'session-profiles', name: 'session-profiles', alias: '/session-profiles', component: () => import('@/views/chat/SessionProfilesView.vue') },
       { path: 'models', name: 'models', alias: '/models', component: () => import('@/views/models/ModelsView.vue') },

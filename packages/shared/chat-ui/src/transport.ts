@@ -7,6 +7,8 @@ import type {
 } from './types';
 
 export interface IChatTransport {
+  readonly mediaBaseUrl?: string
+  readonly authHeaders?: Record<string, string>
   readonly baseUrl?: string
   connect(): void
   disconnect(): void

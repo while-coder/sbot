@@ -10,6 +10,7 @@ import {
     IAgentPlugin,
     T_ChannelSessionId,
     TimeUtils,
+    ToolApproval,
     type MessageContent,
     runtimeActivity,
 } from "scorpio.ai";
@@ -21,10 +22,11 @@ import { loadWorkspaceContext } from "../Core/WorkspaceContext";
 
 import { AgentFactory } from "./AgentFactory";
 import { LoggerService } from "../Core/LoggerService";
-import { sessionManager } from "../Session/SessionManager";
+import { sessionManager, type FeishuWebTurn } from "../Session/SessionManager";
 import { SaverPool } from "./SaverPool";
 import { agendaServicePool } from "../Agenda";
 import { memoryServicePool } from "../Memory/MemoryServicePool";
+import { createFeishuTools } from "../Feishu/FeishuTools";
 
 export interface AgentRunOptions {
     /** 用户输入的消息 */
@@ -53,6 +55,7 @@ export interface AgentRunOptions {
     disableWorkspaceMcp?: boolean;
     /** 动态注册到 Agent 的工具列表 */
     agentTools?: AgentTool[];
+    feishu?: { turn: FeishuWebTurn; whitelist?: string[]; timeoutMs: number };
     /** 归属会话 DB 主键（channel_session.id） */
     dbSessionId: string;
     /** memoryProfiles 中的 UUID；空表示不启用 memory */
@@ -76,7 +79,8 @@ export class AgentRunner {
         if (!threadId.trim())  throw new Error("threadId not specified");
 
         const useSbotRuntime = config.getAgent(agentId).type !== AgentMode.CodexCli;
-        const signal = sessionManager.getOrCreate(threadId).signal;
+        const session = sessionManager.getOrCreate(threadId);
+        const signal = session.signal;
         const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
         const assetsDir = config.getConfigPath('assets', true);
         // assetsDir 整体挂在 /assets 下（见 HttpServer），所以其下任意文件的链接
@@ -147,18 +151,48 @@ export class AgentRunner {
             saverHandle = await SaverPool.getInstance().acquire(saverId, threadId);
             container.registerInstance(IAgentSaverService, saverHandle.saver);
 
+            let turnCallbacks = callbacks;
+            let turnTools = agentTools;
+            const feishu = useSbotRuntime ? options.feishu : undefined;
+            if (feishu && !feishu.turn.connection.aborted) {
+                const { turn, whitelist, timeoutMs } = feishu;
+                const { tools, approvalPreview } = createFeishuTools(
+                    turn.account, workPath, config.getSaverThreadDir(saverId, threadId), saverHandle.saver, turn.connection,
+                );
+                const enabled = whitelist ? tools.filter(tool => whitelist.includes(tool.name)) : tools;
+                if (enabled.length) {
+                    turnTools = [...(agentTools ?? []), ...enabled];
+                    const names = new Set(enabled.map(tool => tool.name));
+                    turnCallbacks = {
+                        ...callbacks,
+                        async executeTool(call, toolSignal) {
+                            if (names.has(call.name)) {
+                                let preview;
+                                try {
+                                    preview = await approvalPreview(call);
+                                } catch {
+                                    return ToolApproval.Deny;
+                                }
+                                // Sending as the authorized user always needs a fresh decision.
+                                if (preview) return turn.approve(session, preview, timeoutMs, toolSignal);
+                            }
+                            return callbacks.executeTool?.(call, toolSignal) ?? ToolApproval.Allow;
+                        },
+                    };
+                }
+            }
             agent = await AgentFactory.create({
                 agentId,
                 container,
                 extraPrompts,
                 dynamicPrompts,
-                agentTools,
+                agentTools: turnTools,
                 dbSessionId,
                 workPath,
                 disableWorkspaceSkills: options.disableWorkspaceSkills,
                 disableWorkspaceMcp: options.disableWorkspaceMcp,
             });
-            await agent.stream(query, callbacks, signal);
+            await agent.stream(query, turnCallbacks, signal);
         } finally {
             await agent?.dispose();
             memoryLease?.release();

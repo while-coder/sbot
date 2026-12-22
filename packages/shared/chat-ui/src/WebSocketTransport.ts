@@ -32,9 +32,13 @@ export class WebSocketTransport implements IChatTransport {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private _baseUrl: string
 
-  constructor(baseUrl = '') {
+  constructor(baseUrl = '', private readonly queryFields?: () => Record<string, unknown>, private readonly session?: { token: string; media: string }) {
     this._baseUrl = baseUrl
   }
+
+  get mediaBaseUrl() { return this.session ? this._baseUrl + '/media/' + this.session.media : this._baseUrl }
+  get authHeaders(): Record<string, string> { return this.session ? { Authorization: 'Bearer ' + this.session.token } : {} }
+  private get protocols() { return this.session ? ['sbot.' + this.session.token] : [] }
 
   get baseUrl() { return this._baseUrl }
   set baseUrl(url: string) { this._baseUrl = url }
@@ -46,7 +50,7 @@ export class WebSocketTransport implements IChatTransport {
     if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null }
     const url = this._baseUrl ? new URL(this._baseUrl) : location
     const proto = url.protocol === 'https:' ? 'wss:' : 'ws:'
-    const ws = new WebSocket(`${proto}//${url.host}/ws/chat`)
+    const ws = new WebSocket(`${proto}//${url.host}/ws/chat`, this.protocols)
     this.ws = ws
     ws.onopen = () => {
       this.emit({ type: ChatEventType.ConnectionStatus, online: true } as ChatEvent)
@@ -86,12 +90,13 @@ export class WebSocketTransport implements IChatTransport {
 
   private async api(path: string, method = 'GET', body?: unknown): Promise<any> {
     const url = this._baseUrl + path
-    const opts: RequestInit = { method, headers: { 'Content-Type': 'application/json' } }
+    const opts: RequestInit = { method, headers: { ...this.authHeaders, 'Content-Type': 'application/json' } }
     if (body !== undefined) opts.body = JSON.stringify(body)
     const res = await fetch(url, opts)
     if (!res.ok) {
       const err = await res.json().catch(() => ({ message: res.statusText }))
       const e: any = new Error(err.message || err.error || res.statusText)
+      e.desktop = err.desktop
       e.status = res.status
       throw e
     }
@@ -130,6 +135,7 @@ export class WebSocketTransport implements IChatTransport {
     const ws = this.ws
     if (ws?.readyState !== WebSocket.OPEN) return false
     ws.send(JSON.stringify({
+      ...this.queryFields?.(),
       type: 'query',
       profileId,
       content,
@@ -224,6 +230,7 @@ export class WebSocketTransport implements IChatTransport {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest()
       xhr.open('POST', `${this._baseUrl}/api/fs/upload`)
+      if (this.session) xhr.setRequestHeader('Authorization', this.authHeaders.Authorization)
 
       xhr.upload.onprogress = (evt) => {
         const total = evt.lengthComputable ? evt.total : file.size
@@ -271,7 +278,7 @@ export class WebSocketTransport implements IChatTransport {
   }
 
   getRawFileUrl(path: string): string {
-    return `${this._baseUrl}/api/fs/entry/raw?path=${encodeURIComponent(path)}`
+    return `${this.mediaBaseUrl}/api/fs/entry/raw?path=${encodeURIComponent(path)}`
   }
 
   async gitStatus(root: string): Promise<GitStatusResult> {
@@ -296,7 +303,8 @@ export class WebSocketTransport implements IChatTransport {
   }
 
   async fetchThinks(url: string): Promise<any> {
-    const res = await fetch(url)
+    const headers = this.session && new URL(url, this._baseUrl).origin === new URL(this._baseUrl).origin ? this.authHeaders : {}
+    const res = await fetch(url, { headers })
     if (!res.ok) throw new Error(res.statusText)
     return res.json()
   }
@@ -311,6 +319,6 @@ export class WebSocketTransport implements IChatTransport {
   openPty(): WebSocket {
     const url = this._baseUrl ? new URL(this._baseUrl) : location
     const proto = url.protocol === 'https:' ? 'wss:' : 'ws:'
-    return new WebSocket(`${proto}//${url.host}/ws/pty`)
+    return new WebSocket(`${proto}//${url.host}/ws/pty`, this.protocols)
   }
 }

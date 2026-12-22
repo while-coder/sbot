@@ -1,6 +1,6 @@
 import type { AgentTool } from "./tools";
 import type { ChatMessage } from "./messages";
-import { type LLMInfo, getLLMInfo } from "./capabilities";
+import { type LLMInfo, type ModelsDevCatalog, getCatalog, getLLMInfo } from "./capabilities";
 
 export enum ModelProvider {
   OpenAI = "openai",
@@ -59,7 +59,7 @@ export const IModelService = Symbol("IModelService");
  * 具体的调用 / 工具绑定 / 流式 / 结构化输出由各 provider 用原生 SDK 实现。
  */
 export abstract class ModelServiceBase implements IModelService {
-  private llmInfoCache?: LLMInfo;
+  private llmInfoCache?: { catalog: ModelsDevCatalog; info: LLMInfo };
 
   constructor(public readonly config: ModelConfig) {}
 
@@ -75,10 +75,15 @@ export abstract class ModelServiceBase implements IModelService {
   }
 
   getLLMInfo(): LLMInfo {
+    const catalog = getCatalog();
+    if (this.llmInfoCache?.catalog === catalog) return this.llmInfoCache.info;
+
     const override = { ...this.config.llmInfo };
     if (this.config.contextWindow != null) override.contextWindow = this.config.contextWindow;
     if (this.config.maxTokens != null) override.maxOutputTokens = this.config.maxTokens;
-    return (this.llmInfoCache ??= getLLMInfo(this.config.model, this.config.provider, override));
+    const info = getLLMInfo(this.config.model, this.config.provider, override, catalog);
+    this.llmInfoCache = { catalog, info };
+    return info;
   }
 
   /** 解析结构化输出文本；错误信息含 "JSON" 以命中 shouldFallbackStructured，触发另一条结构化路径重试。 */

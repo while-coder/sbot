@@ -1,5 +1,5 @@
 import {
-  ASK_TOOL_NAME, defineChannelPlugin, ChannelPluginContext, IChannelService, ConfigFieldType,
+  defineChannelPlugin, ChannelPluginContext, IChannelService, ConfigFieldType,
   type MessageContent,
 } from "channel.base";
 import { LarkService, LarkUserIdType, type LarkUserInfo, type LarkChatInfo, type LarkDomain } from "./LarkService";
@@ -24,7 +24,6 @@ const LARK_CHANNEL_PROMPT = `<channel-info name="lark">
 export const larkPlugin = defineChannelPlugin({
   type: "lark",
   label: "飞书 / Lark",
-  tools: [{ name: ASK_TOOL_NAME, label: "Ask the user" }],
   channelPrompt: LARK_CHANNEL_PROMPT,
 
   configSchema: {

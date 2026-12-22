@@ -9,11 +9,8 @@ import path from "path";
  * vision（attachment/modalities）、tool_call、reasoning、temperature、
  * structured_output、limit（context/output）、cost（每百万 token 价格）。
  *
- * 数据加载（stale-while-revalidate，调用方零网络延迟）：
- *   包内随附一份快照（src/assets/models-dev.snapshot.json，与线上原始数据一致），
- *   读取优先级：内存 → 磁盘缓存（~/.sbot/cache/models-dev.json）→ 内置快照，
- *   命中即同步返回；数据过期（超过 TTL）时后台拉取最新数据，成功后覆盖
- *   磁盘缓存与内存（下次调用生效），失败则继续用本地数据。
+ * 按需下载目录，优先复用内存和磁盘缓存（~/.sbot/cache/models-dev.json）。
+ * 无缓存时，异步调用方可等待首次下载。缓存过期时后台刷新，失败则继续使用已有数据。
  *
  * 解析优先级（按字段独立生效）：
  *   1. 用户显式声明  ModelConfig.llmInfo 对应字段（能力项 / contextWindow / maxOutputTokens）
@@ -46,6 +43,7 @@ export interface ModelsDevModel {
 }
 
 export type ModelsDevCatalog = Record<string, { models?: Record<string, ModelsDevModel> }>;
+const EMPTY_CATALOG: ModelsDevCatalog = Object.freeze({});
 
 /**
  * 模型能力与限制。完整值由 getLLMInfo 解析返回；Partial<LLMInfo> 用作
@@ -76,28 +74,24 @@ function cacheFilePath(): string {
   return path.join(os.homedir(), ".sbot", "cache", "models-dev.json");
 }
 
-/**
- * 读取本地目录：磁盘缓存优先，不存在/损坏时退回内置快照。
- * fetchedAt = 0 表示来自内置快照（始终视为过期，触发后台刷新）。
- */
 function readLocalCatalog(): { catalog: ModelsDevCatalog; fetchedAt: number } | undefined {
   try {
     const raw = fs.readFileSync(cacheFilePath(), "utf-8");
     const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.fetchedAt === "number" && parsed.catalog && typeof parsed.catalog === "object") {
+    if (parsed && typeof parsed.fetchedAt === "number" && isCatalog(parsed.catalog)) {
       return parsed;
     }
   } catch {
-    // 缓存不可读，退回内置快照
-  }
-  try {
-    const raw = fs.readFileSync(path.join(__dirname, "assets", "models-dev.snapshot.json"), "utf-8");
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object") return { catalog: parsed as ModelsDevCatalog, fetchedAt: 0 };
-  } catch {
-    // 快照也缺失（构建产物不完整）：目录不可用
+    // 缓存不可读时按需下载
   }
   return undefined;
+}
+
+function isCatalog(value: unknown): value is ModelsDevCatalog {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const providers = Object.values(value);
+  return providers.every(provider => provider && typeof provider === "object" && !Array.isArray(provider))
+    && providers.some(({ models }) => models && typeof models === "object" && !Array.isArray(models) && Object.keys(models).length > 0);
 }
 
 function writeDiskCache(catalog: ModelsDevCatalog): void {
@@ -123,14 +117,16 @@ function loadLocalCatalog(): boolean {
  * 数据过期时后台拉取最新目录并覆盖本地（不阻塞调用方）。
  * 同一时刻只发一次请求；拉取失败保留本地数据，退避后重试。
  */
-function refreshInBackground(): void {
+function refreshCatalog(): Promise<void> | undefined {
   if (memoryCatalog && Date.now() - memoryFetchedAt < CACHE_TTL_MS) return;
+  if (refreshPromise) return refreshPromise;
   if (Date.now() - lastRefreshAttempt < RETRY_BACKOFF_MS) return;
   lastRefreshAttempt = Date.now();
-  refreshPromise ??= fetch(MODELS_DEV_URL, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
+  refreshPromise = fetch(MODELS_DEV_URL, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
     .then(async response => {
       if (!response.ok) throw new Error(`models.dev responded ${response.status}`);
-      const catalog = (await response.json()) as ModelsDevCatalog;
+      const catalog: unknown = await response.json();
+      if (!isCatalog(catalog)) throw new Error("Invalid models.dev catalog");
       writeDiskCache(catalog);
       memoryCatalog = catalog;
       memoryFetchedAt = Date.now();
@@ -143,6 +139,14 @@ function refreshInBackground(): void {
     .finally(() => {
       refreshPromise = undefined;
     });
+  return refreshPromise;
+}
+
+/** 无缓存时等待首次下载；已有缓存时立即返回，并按 TTL 后台刷新。 */
+export async function ensureCatalog(): Promise<void> {
+  const available = loadLocalCatalog();
+  const refresh = refreshCatalog();
+  if (!available) await refresh;
 }
 
 function extractInfo(model: ModelsDevModel): Partial<LLMInfo> {
@@ -207,13 +211,12 @@ function lookupCatalogInfo(catalog: ModelsDevCatalog, modelId: string, providerI
 }
 
 /**
- * 读取目录（同步，无网络延迟）：内存 → 磁盘缓存 → 内置快照，数据过期时后台拉取最新。
- * 目录完全不可用（缓存与快照均缺失）时返回空对象；真实目录恒非空，可据此判空。
+ * 同步读取目录。缓存缺失或过期时后台下载，无可用数据时返回空对象。
  */
 export function getCatalog(): ModelsDevCatalog {
-  const available = loadLocalCatalog();
-  refreshInBackground();
-  return available ? memoryCatalog! : {};
+  loadLocalCatalog();
+  void refreshCatalog();
+  return memoryCatalog ?? EMPTY_CATALOG;
 }
 
 /**
@@ -235,8 +238,7 @@ export function listCatalogModels(): string[] {
  * 解析模型能力与限制（同步，无网络延迟）。
  * 显式声明（override，即 ModelConfig.llmInfo）优先于目录，目录数据由内部按 TTL 后台刷新。
  */
-export function getLLMInfo(model: string, provider?: string, override?: Partial<LLMInfo>): LLMInfo {
-  const catalog = getCatalog();
+export function getLLMInfo(model: string, provider?: string, override?: Partial<LLMInfo>, catalog = getCatalog()): LLMInfo {
   const hasLocal = Object.keys(catalog).length > 0;
   const info = lookupCatalogInfo(catalog, model, provider);
   return {

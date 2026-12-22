@@ -54,6 +54,8 @@ const props = withDefaults(defineProps<{
   hideSaverSelect: false,
 })
 
+provide('chatMediaBaseUrl', computed(() => props.transport.mediaBaseUrl ?? props.transport.baseUrl ?? ''))
+provide('chatAuthHeaders', computed(() => props.transport.authHeaders ?? {}))
 provide('chatBaseUrl', computed(() => props.transport.baseUrl ?? ''))
 
 const emit = defineEmits<{
@@ -110,8 +112,6 @@ const automationPage = ref<AutomationPage | null>(null)
 const settingsOpen  = ref(false)
 const compactMenuOpen = ref(false)
 const rightPanelOpen  = ref(loadRightPanelOpenState())
-const taskPlanOpen    = ref(false)
-let autoOpenTaskPlan  = true
 const rightPanelWidth = ref(420)
 const rightPanelResizing = ref(false)
 const sessionBarWidth = ref(props.initialSessionBarWidth)
@@ -223,16 +223,7 @@ const displayedMessages = computed<StoredMessage[]>(() =>
   showArchived.value ? messages.value : messages.value.filter(m => m.kind !== MessageKind.Archive),
 )
 const taskPlan = computed(() => latestTaskPlan(messages.value))
-const showTaskPlan = computed(() => taskPlanOpen.value && !!taskPlan.value)
-const showRightPanel = computed(() => !isDraft.value && props.showWorkbench && rightPanelOpen.value && !showTaskPlan.value)
-
-watch(taskPlan, (current, previous) => {
-  if (!current) taskPlanOpen.value = false
-  else if (autoOpenTaskPlan && current.callId !== previous?.callId) {
-    taskPlanOpen.value = true
-    autoOpenTaskPlan = false
-  }
-})
+const showRightPanel = computed(() => !isDraft.value && props.showWorkbench && rightPanelOpen.value)
 
 const rightPanelStyle = computed(() =>
   compactMode.value
@@ -257,9 +248,6 @@ function handleEvent(evt: ChatEvent) {
       if (evt.data.steered) {
         pendingSteers.value = Math.max(0, pendingSteers.value - 1)
         streamingContent.value = ''
-      } else if (!pendingAsk.value) {
-        taskPlanOpen.value = false
-        autoOpenTaskPlan = true
       }
       messages.value.push({ message: { role: MessageRole.Human, content: evt.data.content }, createdAt: Date.now() / 1000, kind: MessageKind.Normal })
       nextTick(() => chatAreaRef.value?.scrollToBottom(true))
@@ -516,7 +504,6 @@ function setRightPanelOpen(open: boolean, persist = true) {
 
 function toggleRightPanel() {
   const open = !showRightPanel.value
-  taskPlanOpen.value = false
   setRightPanelOpen(open)
   if (rightPanelOpen.value && compactMode.value) {
     sidebarOpen.value = false
@@ -583,8 +570,6 @@ watch(activeProfileId, async (id) => {
   const gen = ++loadGeneration
   resetStreamState()
   sendError.value = ''
-  taskPlanOpen.value = false
-  autoOpenTaskPlan = true
   messages.value = []
   usage.value = null
   showArchived.value = false
@@ -1009,20 +994,6 @@ function saveRightPanelOpenState(open: boolean): void {
         >{{ automationPage ? L.sessionList : activeSession?.name || L.untitledSession }}</button>
         <div class="chatui-compact-actions">
           <button
-            v-if="!automationPage && taskPlan"
-            type="button"
-            class="chatui-compact-action"
-            :class="{ 'chatui-compact-action--active': showTaskPlan }"
-            :title="L.taskPlan"
-            :aria-label="L.taskPlan"
-            :aria-expanded="showTaskPlan"
-            @click="taskPlanOpen = !taskPlanOpen"
-          >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="m2.5 4 1 1 1.8-2M7.5 4h6m-11 4h2.8m2.2 0h6m-11 4h2.8m2.2 0h6" />
-            </svg>
-          </button>
-          <button
             v-if="!automationPage && activeProfileId"
             class="chatui-compact-action"
             :class="{ 'chatui-compact-action--active': compactMenuOpen }"
@@ -1242,20 +1213,6 @@ function saveRightPanelOpenState(open: boolean): void {
         <template #actions-prepend>
           <slot name="status-actions" :session="activeSession" />
           <button
-            v-if="taskPlan"
-            type="button"
-            class="chatui-right-panel-toggle"
-            :class="{ 'chatui-right-panel-toggle--active': showTaskPlan }"
-            :title="L.taskPlan"
-            :aria-label="L.taskPlan"
-            :aria-expanded="showTaskPlan"
-            @click="taskPlanOpen = !taskPlanOpen"
-          >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="m2.5 4 1 1 1.8-2M7.5 4h6m-11 4h2.8m2.2 0h6m-11 4h2.8m2.2 0h6" />
-            </svg>
-          </button>
-          <button
             v-if="showWorkbench"
             class="chatui-right-panel-toggle"
             :class="{ 'chatui-right-panel-toggle--active': showRightPanel }"
@@ -1307,15 +1264,12 @@ function saveRightPanelOpenState(open: boolean): void {
           @update-agent="(v: string) => onUpdateConfig('agent', v)"
           @update-config="onUpdateConfig"
           @open-path-picker="onOpenPathPicker"
-        />
-        <TaskPlanPanel
-          v-if="taskPlan && showTaskPlan"
-          class="chatui-task-plan-pane"
-          :steps="taskPlan.steps"
-          :labels="labels"
-          @close="taskPlanOpen = false"
-        />
-        <div v-else-if="showRightPanel" class="chatui-right-panel-pane" :style="rightPanelStyle">
+        >
+          <template #task-plan>
+            <TaskPlanPanel v-if="taskPlan && !isDraft" :key="activeProfileId" :steps="taskPlan.steps" :labels="labels" />
+          </template>
+        </ChatArea>
+        <div v-if="showRightPanel" class="chatui-right-panel-pane" :style="rightPanelStyle">
           <div
             v-if="!compactMode"
             class="chatui-right-panel-resizer"
@@ -1429,19 +1383,7 @@ function saveRightPanelOpenState(open: boolean): void {
 .chatui-chatarea {
   flex: 1; min-width: 0;
 }
-.chatui-task-plan-pane {
-  flex: 0 0 min(250px, 40%);
-  min-width: 0;
-  border-inline-start: 1px solid var(--chatui-border);
-}
 .chatui-root.chatui-compact .chatui-content { flex-direction: column; }
-.chatui-root.chatui-compact .chatui-task-plan-pane {
-  order: -1;
-  flex: 0 0 auto;
-  max-height: min(34vh, 16rem);
-  border-inline-start: 0;
-  border-block-end: 1px solid var(--chatui-border);
-}
 .chatui-right-panel-pane {
   min-width: 280px;
   max-width: 70%;

@@ -9,7 +9,7 @@ import { modelManager } from '@/managers/modelManager'
 import { saverManager } from '@/managers/saverManager'
 import { SButton, SModal, SInput, STextarea, SSelect, SFormItem, SFormSection, SCollapse, SCollapseItem, SPageToolbar, SPageContent, SEntityList, STab, STabs, toast, confirm } from '@qingfeng346/ui-kit'
 import QRCode from 'qrcode'
-import { ApprovalTimeoutValue, IntentFilterMode, type ChannelConfig } from '@/shared/types'
+import { ApprovalTimeoutValue, IntentFilterMode, WEB_CHANNEL_ID, WEB_CHANNEL_TYPE, type ChannelConfig } from '@/shared/types'
 import { isConfigFieldVisible, type ShowWhen } from '@/utils/configField'
 import SaverViewModal from '@/components/modals/SaverViewModal.vue'
 import AgendaListModal from '@/components/modals/AgendaListModal.vue'
@@ -319,50 +319,32 @@ async function saveSession() {
   const p = editingProfile.value
   if (!s || !p) return
 
-  const o = sessionForm.value.overrides
-  const profilePayload = {
-    agentId: o.agentId,
-    saver: o.saver,
-    workPath: o.workPath,
-    streamVerbose: o.streamVerbose,
-    autoApproveAllTools: o.autoApproveAllTools,
-    disableWorkspaceContext: o.disableWorkspaceContext,
-    disableWorkspaceSkills: o.disableWorkspaceSkills,
-    disableWorkspaceMcp: o.disableWorkspaceMcp,
-    approvalTimeout: o.approvalTimeout,
-    approvalTimeoutValue: o.approvalTimeoutValue,
-    askTimeout: o.askTimeout,
-    askTimeoutMessage: o.askTimeoutMessage,
-    intentFilterMode: o.intentFilterMode,
-    intentModel: o.intentModel,
-    intentPrompt: o.intentFilterMode === IntentFilterMode.Off || o.intentFilterMode === IntentFilterMode.All || o.intentModel == null ? null : o.intentPrompt,
-    intentThreshold: o.intentFilterMode === IntentFilterMode.Off || o.intentFilterMode === IntentFilterMode.All || o.intentModel == null ? null : o.intentThreshold,
-    memory: o.memory,
-    agenda: o.agenda,
-  }
+  const isWebSession = s.channelId === WEB_CHANNEL_ID
+  const toProfilePayload = (overrides: SessionOverrides) => ({
+    agentId: overrides.agentId,
+    saver: overrides.saver,
+    workPath: overrides.workPath,
+    disableWorkspaceContext: overrides.disableWorkspaceContext,
+    disableWorkspaceSkills: overrides.disableWorkspaceSkills,
+    disableWorkspaceMcp: overrides.disableWorkspaceMcp,
+    ...(isWebSession ? {
+      autoApproveAllTools: overrides.autoApproveAllTools,
+      approvalTimeout: overrides.approvalTimeout,
+      approvalTimeoutValue: overrides.approvalTimeoutValue,
+      askTimeout: overrides.askTimeout,
+      askTimeoutMessage: overrides.askTimeoutMessage,
+    } : { streamVerbose: overrides.streamVerbose }),
+    intentFilterMode: overrides.intentFilterMode,
+    intentModel: overrides.intentModel,
+    intentPrompt: overrides.intentFilterMode === IntentFilterMode.Off || overrides.intentFilterMode === IntentFilterMode.All || overrides.intentModel == null ? null : overrides.intentPrompt,
+    intentThreshold: overrides.intentFilterMode === IntentFilterMode.Off || overrides.intentFilterMode === IntentFilterMode.All || overrides.intentModel == null ? null : overrides.intentThreshold,
+    memory: overrides.memory,
+    agenda: overrides.agenda,
+  })
 
-  // 比较 profile 是否有变化。
+  const profilePayload = toProfilePayload(sessionForm.value.overrides)
   const orig = originalOverrides.value
-  const originalEquivalent = orig == null ? null : {
-    agentId: orig.agentId,
-    saver: orig.saver,
-    workPath: orig.workPath,
-    streamVerbose: orig.streamVerbose,
-    autoApproveAllTools: orig.autoApproveAllTools,
-    disableWorkspaceContext: orig.disableWorkspaceContext,
-    disableWorkspaceSkills: orig.disableWorkspaceSkills,
-    disableWorkspaceMcp: orig.disableWorkspaceMcp,
-    approvalTimeout: orig.approvalTimeout,
-    approvalTimeoutValue: orig.approvalTimeoutValue,
-    askTimeout: orig.askTimeout,
-    askTimeoutMessage: orig.askTimeoutMessage,
-    intentFilterMode: orig.intentFilterMode,
-    intentModel: orig.intentModel,
-    intentPrompt: orig.intentFilterMode === IntentFilterMode.Off || orig.intentFilterMode === IntentFilterMode.All || orig.intentModel == null ? null : orig.intentPrompt,
-    intentThreshold: orig.intentFilterMode === IntentFilterMode.Off || orig.intentFilterMode === IntentFilterMode.All || orig.intentModel == null ? null : orig.intentThreshold,
-    memory: orig.memory,
-    agenda: orig.agenda,
-  }
+  const originalEquivalent = orig == null ? null : toProfilePayload(orig)
   const profileChanged = originalEquivalent == null
     || JSON.stringify(profilePayload) !== JSON.stringify(originalEquivalent)
 
@@ -427,6 +409,7 @@ const emptyChannelForm = (type = ''): ChannelConfig => ({
   mergeWindow: 0,
 })
 const form = ref(emptyChannelForm())
+const isWebForm = computed(() => form.value.type === WEB_CHANNEL_TYPE)
 
 const channelDataConfig = computed<DataConfigValue>({
   get: () => ({
@@ -662,8 +645,8 @@ async function save() {
   if (!form.value.name.trim()) { toast.show('error', t('common.name_required')); return }
   if (!form.value.agent) { toast.show('error', t('channels.select_agent')); return }
   if (!form.value.saver) { toast.show('error', t('channels.select_saver')); return }
-  if (formToolsMode.value === 'whitelist' && formTools.value.length === 0) { toast.show('error', t('channels.tools_whitelist_empty')); return }
-  if (formTriggerToolsMode.value === 'whitelist' && formTriggerTools.value.length === 0) { toast.show('error', t('channels.tools_whitelist_empty')); return }
+  if (!isWebForm.value && formToolsMode.value === 'whitelist' && formTools.value.length === 0) { toast.show('error', t('channels.tools_whitelist_empty')); return }
+  if (!isWebForm.value && formTriggerToolsMode.value === 'whitelist' && formTriggerTools.value.length === 0) { toast.show('error', t('channels.tools_whitelist_empty')); return }
   try {
     const processedConfig: Record<string, any> = {}
     const schema = currentSchema.value
@@ -675,6 +658,7 @@ async function save() {
       }
       if (val !== '' && val !== undefined && val !== null) processedConfig[key] = typeof val === 'string' ? val.trim() : val
     }
+    const editedChannel = editingId.value ? channels.value[editingId.value] : undefined
     const payload: ChannelConfig = {
       name: form.value.name.trim(),
       type: form.value.type,
@@ -682,29 +666,29 @@ async function save() {
       saver: form.value.saver,
       config: processedConfig,
       workPath: form.value.workPath?.trim() || undefined,
-      streamVerbose: form.value.streamVerbose || undefined,
-      autoApproveAllTools: form.value.autoApproveAllTools || undefined,
+      streamVerbose: !isWebForm.value ? (form.value.streamVerbose || undefined) : undefined,
+      autoApproveAllTools: isWebForm.value ? (form.value.autoApproveAllTools || undefined) : undefined,
       disableWorkspaceContext: form.value.disableWorkspaceContext || undefined,
       disableWorkspaceSkills: form.value.disableWorkspaceSkills || undefined,
       disableWorkspaceMcp: form.value.disableWorkspaceMcp || undefined,
-      approvalTimeout: form.value.approvalTimeout && form.value.approvalTimeout > 0 ? form.value.approvalTimeout : undefined,
-      approvalTimeoutValue: form.value.approvalTimeout && form.value.approvalTimeout > 0 ? form.value.approvalTimeoutValue : undefined,
-      askTimeout: form.value.askTimeout && form.value.askTimeout > 0 ? form.value.askTimeout : undefined,
-      askTimeoutMessage: form.value.askTimeoutMessage?.trim() || undefined,
+      approvalTimeout: isWebForm.value ? (form.value.approvalTimeout && form.value.approvalTimeout > 0 ? form.value.approvalTimeout : undefined) : undefined,
+      approvalTimeoutValue: isWebForm.value ? (form.value.approvalTimeout && form.value.approvalTimeout > 0 ? form.value.approvalTimeoutValue : undefined) : undefined,
+      askTimeout: isWebForm.value ? (form.value.askTimeout && form.value.askTimeout > 0 ? form.value.askTimeout : undefined) : undefined,
+      askTimeoutMessage: isWebForm.value ? (form.value.askTimeoutMessage?.trim() || undefined) : undefined,
       intentFilterMode: form.value.intentFilterMode ?? IntentFilterMode.Auto,
       intentModel: form.value.intentFilterMode === IntentFilterMode.Auto ? (form.value.intentModel || undefined) : undefined,
       intentPrompt: form.value.intentFilterMode === IntentFilterMode.Auto ? (form.value.intentPrompt?.trim() || undefined) : undefined,
       intentThreshold: form.value.intentFilterMode === IntentFilterMode.Auto && form.value.intentModel ? form.value.intentThreshold : undefined,
-      mergeWindow: form.value.mergeWindow || undefined,
+      mergeWindow: isWebForm.value ? undefined : form.value.mergeWindow || undefined,
       memory: form.value.memory || '',
       agenda: form.value.agenda || '',
-      tools: modeToTools(formToolsMode.value, formTools.value),
-      triggerTools: modeToTools(formTriggerToolsMode.value, formTriggerTools.value),
+      tools: isWebForm.value ? editedChannel?.tools : modeToTools(formToolsMode.value, formTools.value)?.filter(name => name !== '_ask'),
+      triggerTools: isWebForm.value ? editedChannel?.triggerTools : modeToTools(formTriggerToolsMode.value, formTriggerTools.value)?.filter(name => name !== '_ask'),
     }
 
     if (editingId.value) {
       await apiFetch(`/api/settings/channels/${editingId.value}`, 'PUT', payload)
-      if (store.settings.channels) Object.assign(store.settings.channels[editingId.value], payload)
+      if (store.settings.channels) store.settings.channels[editingId.value] = payload
     } else {
       const res = await apiFetch('/api/settings/channels', 'POST', payload)
       const id = res.data?.id
@@ -789,18 +773,18 @@ async function refresh() {
           <span v-if="c.memory" class="session-meta-chip">{{ t('channels.memory_label') }}: {{ memoryProfileOptions.find(m => m.id === c.memory)?.label || c.memory }}</span>
           <span v-if="c.agenda" class="session-meta-chip">{{ t('channels.agenda_label') }}: {{ agendaProfileOptions.find(a => a.id === c.agenda)?.label || c.agenda }}</span>
           <span v-if="c.workPath" class="session-meta-chip blue">{{ t('directory.path_label') }}: {{ c.workPath }}</span>
-          <span v-if="c.streamVerbose" class="session-meta-chip green">{{ t('channels.stream_verbose') }}: {{ t('common.enabled') }}</span>
-          <span v-if="c.autoApproveAllTools" class="session-meta-chip orange">{{ t('settings.auto_approve_all') }}: {{ t('common.enabled') }}</span>
+          <span v-if="c.id !== WEB_CHANNEL_ID && c.streamVerbose" class="session-meta-chip green">{{ t('channels.stream_verbose') }}: {{ t('common.enabled') }}</span>
+          <span v-if="c.id === WEB_CHANNEL_ID && c.autoApproveAllTools" class="session-meta-chip orange">{{ t('settings.auto_approve_all') }}: {{ t('common.enabled') }}</span>
           <span v-if="c.disableWorkspaceContext" class="session-meta-chip orange">{{ t('channels.workspace_context_off') }}</span>
           <span v-if="c.disableWorkspaceSkills" class="session-meta-chip orange">{{ t('channels.workspace_skills_off') }}</span>
           <span v-if="c.disableWorkspaceMcp" class="session-meta-chip orange">{{ t('channels.workspace_mcp_off') }}</span>
-          <span v-if="c.approvalTimeout != null && c.approvalTimeout > 0" class="session-meta-chip">{{ t('channels.approval_timeout') }}: {{ c.approvalTimeout }} / {{ c.approvalTimeoutValue === ApprovalTimeoutValue.Allow ? t('channels.approval_timeout_value_allow') : t('channels.approval_timeout_value_deny') }}</span>
-          <span v-if="c.askTimeout != null && c.askTimeout > 0" class="session-meta-chip">{{ t('channels.ask_timeout') }}: {{ c.askTimeout }}</span>
-          <span v-if="c.mergeWindow != null && c.mergeWindow > 0" class="session-meta-chip">{{ t('channels.merge_window') }}: {{ c.mergeWindow }}ms</span>
+          <span v-if="c.id === WEB_CHANNEL_ID && c.approvalTimeout != null && c.approvalTimeout > 0" class="session-meta-chip">{{ t('channels.approval_timeout') }}: {{ c.approvalTimeout }} / {{ c.approvalTimeoutValue === ApprovalTimeoutValue.Allow ? t('channels.approval_timeout_value_allow') : t('channels.approval_timeout_value_deny') }}</span>
+          <span v-if="c.id === WEB_CHANNEL_ID && c.askTimeout != null && c.askTimeout > 0" class="session-meta-chip">{{ t('channels.ask_timeout') }}: {{ c.askTimeout }}</span>
+          <span v-if="c.id !== WEB_CHANNEL_ID && c.mergeWindow != null && c.mergeWindow > 0" class="session-meta-chip">{{ t('channels.merge_window') }}: {{ c.mergeWindow }}ms</span>
           <span v-if="showIntentFilterModeChip(c.intentFilterMode, c.intentModel)" class="session-meta-chip" :class="intentFilterModeClass(c.intentFilterMode)">{{ t('channels.intent_filter_mode') }}: {{ formatIntentFilterMode(c.intentFilterMode) }}</span>
           <span v-if="(c.intentFilterMode ?? IntentFilterMode.Auto) === IntentFilterMode.Auto && c.intentModel" class="session-meta-chip">{{ t('channels.intent_model') }}: {{ modelManager.nameOf(c.intentModel) }}</span>
-          <span v-if="c.tools !== undefined" class="session-meta-chip" :class="c.tools.length ? '' : 'orange'">{{ t('channels.tools') }}: {{ c.tools.length ? c.tools.map(n => plugins.find(p => p.type === c.type)?.tools?.find(t => t.name === n)?.label || n).join(', ') : t('channels.tools_blocked') }}</span>
-          <span v-if="c.triggerTools !== undefined" class="session-meta-chip" :class="c.triggerTools.length ? '' : 'orange'">{{ t('channels.trigger_tools') }}: {{ c.triggerTools.length ? c.triggerTools.map(n => plugins.find(p => p.type === c.type)?.tools?.find(t => t.name === n)?.label || n).join(', ') : t('channels.tools_blocked') }}</span>
+          <span v-if="c.id !== WEB_CHANNEL_ID && c.tools !== undefined && (c.tools.length === 0 || c.tools.some(name => name !== '_ask'))" class="session-meta-chip" :class="c.tools.length ? '' : 'orange'">{{ t('channels.tools') }}: {{ c.tools.length ? c.tools.filter(name => name !== '_ask').map(n => plugins.find(p => p.type === c.type)?.tools?.find(t => t.name === n)?.label || n).join(', ') : t('channels.tools_blocked') }}</span>
+          <span v-if="c.id !== WEB_CHANNEL_ID && c.triggerTools !== undefined && (c.triggerTools.length === 0 || c.triggerTools.some(name => name !== '_ask'))" class="session-meta-chip" :class="c.triggerTools.length ? '' : 'orange'">{{ t('channels.trigger_tools') }}: {{ c.triggerTools.length ? c.triggerTools.filter(name => name !== '_ask').map(n => plugins.find(p => p.type === c.type)?.tools?.find(t => t.name === n)?.label || n).join(', ') : t('channels.tools_blocked') }}</span>
         </template>
         <template #expanded="{ item: c }">
           <STabs :value="getChannelTab(c.id)" @update:value="setChannelTab(c.id, $event as 'sessions' | 'users')">
@@ -833,10 +817,10 @@ async function refresh() {
                   <span class="session-meta-id">{{ s.sessionId }}</span>
                   <span v-if="s.saver" class="session-meta-chip">{{ t('common.storage') }}: {{ saverOptions.find(o => o.id === s.saver)?.label || s.saver }}</span>
                   <span v-if="s.workPath" class="session-meta-chip blue">{{ t('directory.path_label') }}: {{ s.workPath }}</span>
-                  <span v-if="s.streamVerbose != null" class="session-meta-chip" :class="s.streamVerbose ? 'green' : 'muted'">{{ t('channels.stream_verbose') }}: {{ s.streamVerbose ? t('common.enabled') : t('common.disabled') }}</span>
-                  <span v-if="s.autoApproveAllTools != null" class="session-meta-chip" :class="s.autoApproveAllTools ? 'orange' : 'muted'">{{ t('settings.auto_approve_all') }}: {{ s.autoApproveAllTools ? t('common.enabled') : t('common.disabled') }}</span>
-                  <span v-if="s.approvalTimeout != null && s.approvalTimeout > 0" class="session-meta-chip">{{ t('channels.approval_timeout') }}: {{ s.approvalTimeout }} / {{ s.approvalTimeoutValue === ApprovalTimeoutValue.Allow ? t('channels.approval_timeout_value_allow') : t('channels.approval_timeout_value_deny') }}</span>
-                  <span v-if="s.askTimeout != null && s.askTimeout > 0" class="session-meta-chip">{{ t('channels.ask_timeout') }}: {{ s.askTimeout }}</span>
+                  <span v-if="s.channelId !== WEB_CHANNEL_ID && s.streamVerbose != null" class="session-meta-chip" :class="s.streamVerbose ? 'green' : 'muted'">{{ t('channels.stream_verbose') }}: {{ s.streamVerbose ? t('common.enabled') : t('common.disabled') }}</span>
+                  <span v-if="s.channelId === WEB_CHANNEL_ID && s.autoApproveAllTools != null" class="session-meta-chip" :class="s.autoApproveAllTools ? 'orange' : 'muted'">{{ t('settings.auto_approve_all') }}: {{ s.autoApproveAllTools ? t('common.enabled') : t('common.disabled') }}</span>
+                  <span v-if="s.channelId === WEB_CHANNEL_ID && s.approvalTimeout != null && s.approvalTimeout > 0" class="session-meta-chip">{{ t('channels.approval_timeout') }}: {{ s.approvalTimeout }} / {{ s.approvalTimeoutValue === ApprovalTimeoutValue.Allow ? t('channels.approval_timeout_value_allow') : t('channels.approval_timeout_value_deny') }}</span>
+                  <span v-if="s.channelId === WEB_CHANNEL_ID && s.askTimeout != null && s.askTimeout > 0" class="session-meta-chip">{{ t('channels.ask_timeout') }}: {{ s.askTimeout }}</span>
                   <span v-if="showIntentFilterModeChip(s.intentFilterMode, s.intentModel)" class="session-meta-chip" :class="intentFilterModeClass(s.intentFilterMode)">{{ t('channels.intent_filter_mode') }}: {{ formatIntentFilterMode(s.intentFilterMode) }}</span>
                   <span v-if="(s.intentFilterMode ?? IntentFilterMode.Auto) === IntentFilterMode.Auto && s.intentModel" class="session-meta-chip">{{ t('channels.intent_model') }}: {{ modelManager.nameOf(s.intentModel) }}{{ s.intentThreshold != null ? ` · ${s.intentThreshold}` : '' }}</span>
                 </template>
@@ -926,6 +910,7 @@ async function refresh() {
           <SessionDataConfigEditor
             v-model="channelDataConfig"
             mode="channel"
+            :channel-type="form.type"
             :default-open-sections="['common', 'resources']"
             :agent-options="agentOptions"
             :saver-options="saverOptions"
@@ -935,7 +920,7 @@ async function refresh() {
             @browse-path="pathPicker?.open(channelDataConfig.workPath || '')"
           />
 
-          <SCollapse>
+          <SCollapse v-if="!isWebForm">
           <SCollapseItem :title="t('channels.section_channel_advanced')" :badge="channelAdvancedBadge" name="channel-advanced">
             <SFormItem :label="t('channels.merge_window')" :hint="t('channels.merge_window_hint')">
               <SInput v-model:value.number="form.mergeWindow" type="number" placeholder="0" />
@@ -1006,6 +991,7 @@ async function refresh() {
 
           <SessionConfigOverridesEditor
             v-model="sessionForm.overrides"
+            :channel-type="channels[editingSession.channelId]?.type"
             :default-open-sections="['common']"
             :sources="effectiveSources"
             :resolved="effectiveResolved"

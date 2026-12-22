@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { setMaxImageSize, ModelServiceFactory, type ModelConfig } from 'scorpio.ai';
 import {
     llmProviderRegistry,
+    ensureCatalog,
     getLLMInfo,
     listCatalogModels,
     type LLMInfo,
@@ -55,13 +56,16 @@ export class SettingsRoutes {
 
         app.get('/api/llm-providers', api(() => llmProviderRegistry.listModelProviders()));
 
-        // 模型候选列表：查 models.dev 目录快照（同步、无需 apiKey / baseURL）
-        app.post('/api/models/available', api(() => listCatalogModels()));
+        app.post('/api/models/available', api(async () => {
+            await ensureCatalog();
+            return listCatalogModels();
+        }));
 
         // 查询模型能力的自动判断结果（不含用户覆盖），admin「自动」模式下展示实际生效值
-        app.post('/api/models/llm-info', api(req => {
+        app.post('/api/models/llm-info', api(async req => {
             const { provider, model } = req.body as { provider?: string; model?: string };
             if (!model) throwBad('model is required');
+            await ensureCatalog();
             return getLLMInfo(String(model), provider);
         }));
 

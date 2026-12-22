@@ -3,14 +3,12 @@ import { SessionService } from "channel.base";
 import { config } from "../Core/Config";
 
 export function buildExecuteTool(
-    session: SessionService,
+    session: SessionService | undefined,
     agentId: string,
     sessionAutoApproveAll: boolean,
     executeApproval: (toolCall: ChatToolCall, signal?: AbortSignal) => Promise<ToolApproval>,
 ): (toolCall: ChatToolCall, signal?: AbortSignal) => Promise<ToolApproval> {
-    const { settings } = session;
-    if (!settings.approveTools) settings.approveTools = {};
-    const approveTools = settings.approveTools;
+    const approveTools = session ? (session.settings.approveTools ??= {}) : undefined;
     const agentEntry = config.getAgent(agentId);
     const agentAutoApprove = agentEntry?.autoApproveTools;
     const agentAutoApproveAll = agentEntry?.autoApproveAllTools;
@@ -21,11 +19,12 @@ export function buildExecuteTool(
         if (sessionAutoApproveAll) return ToolApproval.Allow;
         if (agentAutoApproveAll) return ToolApproval.Allow;
         if (agentAutoApprove?.includes(toolCall.name)) return ToolApproval.Allow;
-        const approvedArgs = approveTools[toolCall.name];
+        const approvedArgs = approveTools?.[toolCall.name];
         if (approvedArgs && (approvedArgs.includes('*') || approvedArgs.includes(JSON.stringify(toolCall.args)))) {
             return ToolApproval.Allow;
         }
         const result = await executeApproval(toolCall, signal);
+        if (!session || !approveTools) return result;
         if (result === ToolApproval.AlwaysTool) {
             approveTools[toolCall.name] = ['*'];
             session.saveSettings();

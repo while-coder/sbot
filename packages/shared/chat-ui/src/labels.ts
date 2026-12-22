@@ -75,7 +75,7 @@ export const defaultLabels: Required<ChatLabels> = {
   toolFileDeleted: '删除',
   toolAgentDispatch: '派发子任务',
   toolRawArgs: '原始参数',
-  taskPlan: '任务清单',
+  taskPlan: '任务进度',
   taskPlanPending: '待处理',
   taskPlanInProgress: '进行中',
   taskPlanCompleted: '已完成',

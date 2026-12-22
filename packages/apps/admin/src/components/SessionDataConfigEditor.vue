@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { SInput, STextarea, SSelect, SFormItem, SButton, SCollapse, SCollapseItem } from '@qingfeng346/ui-kit'
-import { ApprovalTimeoutValue, IntentFilterMode } from '@sbot/shared'
+import { WEB_CHANNEL_TYPE, ApprovalTimeoutValue, IntentFilterMode } from '@sbot/shared'
 
 export interface DataConfigValue {
   agentId: string | null
@@ -36,6 +36,7 @@ interface Option { id: string; label: string; type?: string }
 const props = withDefaults(defineProps<{
   modelValue: DataConfigValue
   mode?: DataConfigMode
+  channelType?: string
   defaultOpenSections?: DataConfigSection[]
   sources?: Partial<Record<keyof DataConfigValue, ConfigSource>>
   resolved?: Partial<Record<keyof DataConfigValue, any>>
@@ -54,6 +55,8 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const showStreamVerbose = computed(() => props.channelType !== WEB_CHANNEL_TYPE)
+const showApprovalAndAsk = computed(() => props.channelType === undefined || props.channelType === WEB_CHANNEL_TYPE)
 const isProfileMode = () => props.mode === 'profile'
 
 const enabledDisabledOptions = computed(() => [
@@ -167,10 +170,10 @@ const automationBadge = computed(() => {
 
 const runtimeBadge = computed(() => {
   let n = 0
-  if (props.modelValue.streamVerbose !== null && props.modelValue.streamVerbose !== false) n++
-  if (props.modelValue.autoApproveAllTools !== null && props.modelValue.autoApproveAllTools !== false) n++
-  if (props.modelValue.approvalTimeout && props.modelValue.approvalTimeout > 0) n++
-  if (props.modelValue.askTimeout && props.modelValue.askTimeout > 0) n++
+  if (showStreamVerbose.value && props.modelValue.streamVerbose !== null && props.modelValue.streamVerbose !== false) n++
+  if (showApprovalAndAsk.value && props.modelValue.autoApproveAllTools !== null && props.modelValue.autoApproveAllTools !== false) n++
+  if (showApprovalAndAsk.value && props.modelValue.approvalTimeout && props.modelValue.approvalTimeout > 0) n++
+  if (showApprovalAndAsk.value && props.modelValue.askTimeout && props.modelValue.askTimeout > 0) n++
   if (props.modelValue.intentFilterMode != null && props.modelValue.intentFilterMode !== IntentFilterMode.Auto) n++
   if (props.modelValue.intentModel !== null && props.modelValue.intentModel !== '') n++
   return n || ''
@@ -297,30 +300,32 @@ function showIntentModelConfig(): boolean {
     <SCollapse :default-expanded-names="isSectionOpen('runtime') ? ['runtime'] : []">
     <SCollapseItem :title="t('channels.section_runtime')" :badge="runtimeBadge" name="runtime">
 
-    <SFormItem :label="t('channels.stream_verbose')" :hint="inheritLabel('streamVerbose', fmtBool) || t('channels.stream_verbose_hint')">
+    <SFormItem v-if="showStreamVerbose" :label="t('channels.stream_verbose')" :hint="inheritLabel('streamVerbose', fmtBool) || t('channels.stream_verbose_hint')">
       <SSelect :value="booleanSelectValue('streamVerbose')" :options="inheritBoolOptions" @update:value="v => updateBool('streamVerbose', String(v))" />
     </SFormItem>
-    <SFormItem :label="t('settings.auto_approve_all')" :hint="inheritLabel('autoApproveAllTools', fmtBool) || t('settings.auto_approve_all_hint')">
-      <SSelect :value="booleanSelectValue('autoApproveAllTools')" :options="inheritBoolOptions" @update:value="v => updateBool('autoApproveAllTools', String(v))" />
-    </SFormItem>
-    <SFormItem :label="t('channels.approval_timeout')" :hint="inheritLabel('approvalTimeout') || t('channels.approval_timeout_hint')">
-      <SSelect :value="timeoutMode('approvalTimeout')" :options="timeoutModeOptions" @update:value="v => setTimeoutMode('approvalTimeout', String(v))" />
-      <SFormItem v-if="timeoutMode('approvalTimeout') === 'custom'" :label="t('channels.timeout_seconds')" class="nested-form-item">
-        <SInput :value="modelValue.approvalTimeout ?? ''" type="number" min="1" placeholder="30" @update:value="v => update('approvalTimeout', (v === '' || v === null || Number(v) <= 0) ? 1 : Number(v))" />
+    <template v-if="showApprovalAndAsk">
+      <SFormItem :label="t('settings.auto_approve_all')" :hint="inheritLabel('autoApproveAllTools', fmtBool) || t('settings.auto_approve_all_hint')">
+        <SSelect :value="booleanSelectValue('autoApproveAllTools')" :options="inheritBoolOptions" @update:value="v => updateBool('autoApproveAllTools', String(v))" />
       </SFormItem>
-    </SFormItem>
-    <SFormItem v-if="timeoutMode('approvalTimeout') === 'custom'" :label="t('channels.approval_timeout_value')" :hint="inheritLabel('approvalTimeoutValue', fmtApprovalValue)">
-      <SSelect :value="modelValue.approvalTimeoutValue ?? ''" :options="approvalTimeoutValueOptions" @update:value="v => update('approvalTimeoutValue', v === '' ? null : v as ApprovalTimeoutValue)" />
-    </SFormItem>
-    <SFormItem :label="t('channels.ask_timeout')" :hint="inheritLabel('askTimeout') || t('channels.ask_timeout_hint')">
-      <SSelect :value="timeoutMode('askTimeout')" :options="timeoutModeOptions" @update:value="v => setTimeoutMode('askTimeout', String(v))" />
-      <SFormItem v-if="timeoutMode('askTimeout') === 'custom'" :label="t('channels.timeout_seconds')" class="nested-form-item">
-        <SInput :value="modelValue.askTimeout ?? ''" type="number" min="1" placeholder="30" @update:value="v => update('askTimeout', (v === '' || v === null || Number(v) <= 0) ? 1 : Number(v))" />
+      <SFormItem :label="t('channels.approval_timeout')" :hint="inheritLabel('approvalTimeout') || t('channels.approval_timeout_hint')">
+        <SSelect :value="timeoutMode('approvalTimeout')" :options="timeoutModeOptions" @update:value="v => setTimeoutMode('approvalTimeout', String(v))" />
+        <SFormItem v-if="timeoutMode('approvalTimeout') === 'custom'" :label="t('channels.timeout_seconds')" class="nested-form-item">
+          <SInput :value="modelValue.approvalTimeout ?? ''" type="number" min="1" placeholder="30" @update:value="v => update('approvalTimeout', (v === '' || v === null || Number(v) <= 0) ? 1 : Number(v))" />
+        </SFormItem>
       </SFormItem>
-    </SFormItem>
-    <SFormItem v-if="timeoutMode('askTimeout') === 'custom'" :label="t('channels.ask_timeout_message')" :hint="inheritLabel('askTimeoutMessage') || t('channels.ask_timeout_message_hint')">
-      <SInput :value="modelValue.askTimeoutMessage ?? ''" type="text" @update:value="v => update('askTimeoutMessage', String(v).trim() ? String(v) : null)" />
-    </SFormItem>
+      <SFormItem v-if="timeoutMode('approvalTimeout') === 'custom'" :label="t('channels.approval_timeout_value')" :hint="inheritLabel('approvalTimeoutValue', fmtApprovalValue)">
+        <SSelect :value="modelValue.approvalTimeoutValue ?? ''" :options="approvalTimeoutValueOptions" @update:value="v => update('approvalTimeoutValue', v === '' ? null : v as ApprovalTimeoutValue)" />
+      </SFormItem>
+      <SFormItem :label="t('channels.ask_timeout')" :hint="inheritLabel('askTimeout') || t('channels.ask_timeout_hint')">
+        <SSelect :value="timeoutMode('askTimeout')" :options="timeoutModeOptions" @update:value="v => setTimeoutMode('askTimeout', String(v))" />
+        <SFormItem v-if="timeoutMode('askTimeout') === 'custom'" :label="t('channels.timeout_seconds')" class="nested-form-item">
+          <SInput :value="modelValue.askTimeout ?? ''" type="number" min="1" placeholder="30" @update:value="v => update('askTimeout', (v === '' || v === null || Number(v) <= 0) ? 1 : Number(v))" />
+        </SFormItem>
+      </SFormItem>
+      <SFormItem v-if="timeoutMode('askTimeout') === 'custom'" :label="t('channels.ask_timeout_message')" :hint="inheritLabel('askTimeoutMessage') || t('channels.ask_timeout_message_hint')">
+        <SInput :value="modelValue.askTimeoutMessage ?? ''" type="text" @update:value="v => update('askTimeoutMessage', String(v).trim() ? String(v) : null)" />
+      </SFormItem>
+    </template>
     <SFormItem :label="t('channels.intent_filter_mode')" :hint="inheritLabel('intentFilterMode', fmtIntentFilterMode) || t('channels.intent_filter_mode_hint')">
       <SSelect :value="intentFilterModeValue()" :options="intentFilterModeOptions" @update:value="v => updateIntentFilterMode(String(v))" />
     </SFormItem>

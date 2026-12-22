@@ -1,23 +1,16 @@
 import { LarkChatProvider } from "./LarkChatProvider";
 import { LarkChatType, LarkReceiveIdType, LarkService } from "./LarkService";
 import {
-  ChannelSessionHandler, ToolCallStatus, SessionService,
-  GlobalLoggerService, AskQuestionType, summarizeMultimodal, AgentCancelledError, ToolApproval,
-  type ChannelMessageArgs, type ChatMessage, type ChatToolCall, type AskToolParams, type MessageType, type MessageContent,
+  ChannelSessionHandler, SessionService,
+  GlobalLoggerService, AgentCancelledError,
+  type ChannelMessageArgs, type ChatMessage, type MessageType, type MessageContent,
   formatError,
 } from "channel.base";
 
 const getLogger = () => GlobalLoggerService.getLogger('LarkSessionHandler.ts');
 
-const ACTION_TOOL_CALL = 'ToolCall';
-const ACTION_ASK_FORM = 'AskForm';
 const ACTION_ABORT = 'Abort';
 
-const EL_TOOL_CALL_ALLOW = 'toolCallAllow';
-const EL_TOOL_CALL_ALWAYS_ARGS = 'toolCallAlwaysArgs';
-const EL_TOOL_CALL_ALWAYS_TOOL = 'toolCallAlwaysTool';
-const EL_TOOL_CALL_DENY = 'toolCallDeny';
-const EL_ASK_FORM = 'askForm';
 const EL_ABORT_BTN = 'abortBtn';
 const EL_THINKING = 'thinking';
 
@@ -37,12 +30,10 @@ export interface LarkActionArgs {
   userOpenId?: string;
   code: string;
   data: any;
-  form_value: any;
   extraInfo?: string;
 }
 
 export class LarkSessionHandler extends ChannelSessionHandler<LarkChatProvider> {
-  override readonly supportsAsk = true;
   constructor(session: SessionService, private larkService: LarkService) {
     super(session);
   }
@@ -131,136 +122,7 @@ export class LarkSessionHandler extends ChannelSessionHandler<LarkChatProvider> 
     }
   }
 
-  private buildButton(label: string, type: string, approval: ToolCallStatus, elementId: string, toolCallId: string): object {
-    return {
-      tag: "button",
-      text: { tag: "plain_text", content: label },
-      type,
-      width: "fill",
-      size: "medium",
-      behaviors: [{ type: "callback", value: { code: ACTION_TOOL_CALL, data: { id: toolCallId, approval } } }],
-      margin: "0px 0px 0px 0px",
-      element_id: elementId,
-    };
-  }
-
-  protected async enterApproval(approvalId: string, remainSec: number, toolCall: ChatToolCall): Promise<void> {
-    const allowOnTimeout = remainSec > 0 && this.approvalTimeoutValue === ToolApproval.Allow;
-    const denyOnTimeout = remainSec > 0 && this.approvalTimeoutValue !== ToolApproval.Allow;
-    const suffix = (active: boolean) => active ? ` (${remainSec}s)` : '';
-    await this.provider?.insertElement(undefined,
-      this.buildButton(`Allow ${toolCall.name}${suffix(allowOnTimeout)}`, "primary_filled", ToolCallStatus.Allow, EL_TOOL_CALL_ALLOW, approvalId),
-      this.buildButton(`Always allow ${toolCall.name} (same args)`, "primary", ToolCallStatus.AlwaysArgs, EL_TOOL_CALL_ALWAYS_ARGS, approvalId),
-      this.buildButton(`Always allow ${toolCall.name} (all args)`, "primary", ToolCallStatus.AlwaysTool, EL_TOOL_CALL_ALWAYS_TOOL, approvalId),
-      this.buildButton(`Deny${suffix(denyOnTimeout)}`, "danger_filled", ToolCallStatus.Deny, EL_TOOL_CALL_DENY, approvalId),
-    );
-  }
-
-  protected async exitApproval(_approvalId: string): Promise<void> {
-    await this.provider?.deleteElement(EL_TOOL_CALL_ALLOW, EL_TOOL_CALL_ALWAYS_ARGS, EL_TOOL_CALL_ALWAYS_TOOL, EL_TOOL_CALL_DENY);
-  }
-
-  private buildQuestionRow(label: string, inputElements: object[]): object {
-    return {
-      tag: 'column_set',
-      columns: [
-        {
-          tag: 'column',
-          width: 'weighted',
-          weight: 1,
-          vertical_align: 'top',
-          elements: [{ tag: 'markdown', content: label, text_align: 'left' }],
-        },
-        {
-          tag: 'column',
-          width: 'weighted',
-          weight: 1,
-          vertical_align: 'top',
-          elements: inputElements,
-        },
-      ],
-    };
-  }
-
-  private buildSelectOptions(values: string[]) {
-    return values.map(o => ({ text: { tag: 'plain_text' as const, content: o }, value: o }));
-  }
-
-  private buildQuestionElements(q: any, name: string): object[] {
-    const placeholder = { tag: 'plain_text', content: '请选择' };
-    if (q.type === AskQuestionType.Radio || q.type === AskQuestionType.Checkbox) {
-      const isMulti = q.type === AskQuestionType.Checkbox;
-      const select = {
-        tag: isMulti ? 'multi_select_static' : 'select_static', name, required: false, width: 'default', placeholder,
-        options: this.buildSelectOptions(q.options),
-        ...(!isMulti && { type: 'default' }),
-      };
-      return [select, {
-        tag: 'input', name: `${name}_custom`, width: 'default', required: false,
-        placeholder: { tag: 'plain_text', content: '或在此输入自定义选项' },
-      }];
-    }
-    return [{
-      tag: 'input', name, width: 'default', required: true,
-      placeholder: { tag: 'plain_text', content: q.placeholder || '请输入' },
-    }];
-  }
-
-  protected async enterAsk(askId: string, remainSec: number, params: AskToolParams): Promise<void> {
-    if (!this.provider) return;
-    const formElements = params.questions.map((q, i) =>
-      this.buildQuestionRow(q.label, this.buildQuestionElements(q, `${i}`))
-    );
-    formElements.push({
-      tag: 'button',
-      name: 'submitBtn',
-      text: { tag: 'plain_text', content: remainSec > 0 ? `提交 (${remainSec}s)` : '提交' },
-      type: 'primary',
-      width: 'default',
-      form_action_type: 'submit',
-      behaviors: [{ type: 'callback', value: { code: ACTION_ASK_FORM, data: { id: askId } } }],
-    });
-    this.larkService.askCards.set(this.session.threadId, { id: askId, provider: this.provider });
-    this.provider.insertElement(undefined, {
-      tag: 'form',
-      element_id: EL_ASK_FORM,
-      name: EL_ASK_FORM,
-      padding: '4px 0px 4px 0px',
-      margin: '0px 0px 0px 0px',
-      elements: formElements,
-    });
-  }
-
-  protected async exitAsk(askId: string): Promise<void> {
-    const card = this.larkService.askCards.get(this.session.threadId);
-    if (card?.id !== askId) return;
-    this.larkService.askCards.delete(this.session.threadId);
-    card.provider.deleteElement(EL_ASK_FORM);
-  }
-
-  async onTriggerAction(args: LarkActionArgs): Promise<any> {
-    const { code, data, form_value } = args;
-    if (code === ACTION_TOOL_CALL) {
-      this.resolveApproval(data.id, data.approval as ToolCallStatus ?? ToolCallStatus.Deny);
-      return;
-    }
-    if (code === ACTION_ASK_FORM) {
-      const merged: Record<string, any> = { ...(form_value ?? {}) };
-      for (const key of Object.keys(merged)) {
-        if (key.endsWith('_custom')) {
-          const base = key.slice(0, -'_custom'.length);
-          const customVal = typeof merged[key] === 'string' ? merged[key].trim() : '';
-          if (customVal) {
-            merged[base] = merged[base] instanceof Array
-              ? [...merged[base], customVal]
-              : customVal;
-          }
-          delete merged[key];
-        }
-      }
-      await this.resolveAsk(data?.id, merged);
-      return;
-    }
+  async onTriggerAction({ code }: LarkActionArgs): Promise<void> {
     if (code === ACTION_ABORT) {
       this.abort();
       return;

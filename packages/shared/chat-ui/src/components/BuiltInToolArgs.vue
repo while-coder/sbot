@@ -28,7 +28,7 @@ function changeLabel(kind: string) {
     <code>{{ detail.process }}</code>
     <span v-if="detail.wait">{{ detail.wait }}</span>
   </div>
-  <TaskPlanPanel v-else-if="detail.kind === 'plan'" :steps="detail.steps" :labels="labels" inline />
+  <TaskPlanPanel v-else-if="detail.kind === 'plan'" :steps="detail.steps" :labels="labels" />
   <ul v-else-if="detail.kind === 'files'" class="builtin-block builtin-files" tabindex="0" :aria-label="labels.toolFileChange">
     <li v-for="(change, index) in detail.changes" :key="index">
       <span class="builtin-change" :data-kind="change.kind">{{ changeLabel(change.kind) }}</span>

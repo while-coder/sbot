@@ -1,3 +1,4 @@
+import { DesktopRemote } from './DesktopRemote';
 import express from 'express';
 import http from 'http';
 import path from 'path';
@@ -26,10 +27,12 @@ import { memoryRoutes } from './routes/memories';
 import { userRoutes } from './routes/users';
 import { logRoutes } from './routes/logs';
 import { chatRoutes } from './routes/chat';
+import { registerFeishuRoutes } from './routes/feishu';
 
 const logger = LoggerService.getLogger('HttpServer.ts');
 
 class HttpServer {
+    private remote?: DesktopRemote;
     private server?: http.Server;
     private shutdownPromise?: Promise<void>;
 
@@ -39,6 +42,7 @@ class HttpServer {
     }
 
     private async shutdownInternal(): Promise<void> {
+        this.remote?.close();
         runtimeActivity.beginShutdown();
         logger.info(`Shutting down services: stopped accepting new work; waiting for ${runtimeActivity.active} active task(s)...`);
         try {
@@ -98,6 +102,12 @@ class HttpServer {
         });
 
 
+        const server = this.server = http.createServer(app);
+        if (process.env.SBOT_DESKTOP === '1' && process.env.SBOT_HTTP_HOST === '127.0.0.1') {
+            this.remote = new DesktopRemote(config.getConfigPath('desktop-remote.json'), server);
+            this.remote.register(app);
+        }
+
         // 静态文件
         app.use('/webui', express.static(path.resolve(__dirname, '../../webui')));
         app.use('/assets', express.static(config.getConfigPath('assets', true)));
@@ -124,12 +134,12 @@ class HttpServer {
         logRoutes.register(app, ctx);
         userRoutes.register(app, ctx);
         chatRoutes.register(app, ctx);
+        registerFeishuRoutes(app);
 
         app.get('/api/pty/shells', api(() => listShells()));
 
         // HTTP + WebSocket 服务：把 ws 升级路径与 web channel 运行时交给 WebService，
         // 然后注册到 channelManager，让消息出路与 dispose 生命周期与其他 channel 对齐
-        const server = this.server = http.createServer(app);
         webService.attach(server, outgoingDir);
         ptyService.attach(server);
         channelManager.registerService(WEB_CHANNEL_ID, webService);
@@ -144,6 +154,7 @@ class HttpServer {
                     : address.address === '0.0.0.0' ? '127.0.0.1' : address.address;
                 config.localApiOrigin = `http://${localHost}:${address.port}`;
             }
+            void this.remote?.restore();
             logger.info(`HTTP server started, admin UI available at: http://127.0.0.1:${port}`);
         });
 
