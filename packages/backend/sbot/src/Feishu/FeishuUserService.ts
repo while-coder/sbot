@@ -12,7 +12,10 @@ const userSend = ['im:message', 'im:message.send_as_user'];
 const botSend = ['im:message:send_as_bot'];
 const details = {
     get_group: ['im:chat:read'],
-    get_user: ['contact:contact.base:readonly', 'contact:user.base:readonly'],
+    get_user: [
+        'contact:contact.base:readonly', 'contact:user.base:readonly',
+        'contact:user.email:readonly', 'contact:user.employee:readonly', 'contact:user.phone:readonly',
+    ],
 };
 const scopeMap = {
     app: { chats: ['im:chat:read'], users: ['contact:user.id:readonly'], ...details, text: botSend, file: [...botSend, 'im:resource'] },

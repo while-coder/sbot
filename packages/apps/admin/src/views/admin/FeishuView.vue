@@ -32,13 +32,7 @@ const features = ref<Features>({ app: [], user: [], refresh: false })
 const needsSecret = computed(() => appId.value.trim() !== status.value?.appId)
 const editing = computed(() => !status.value?.appId || editingApp.value)
 
-function permissions(role: Role) {
-  const config = choosing.value ? features.value : status.value?.features
-  if (!config || !status.value) return []
-  const required = new Set(config[role].flatMap(action => status.value!.scopeMap[role][action]))
-  if (role === 'user' && config.user.length && config.refresh) required.add('offline_access')
-  return [...required]
-}
+const selectedFeatures = computed(() => choosing.value ? features.value : status.value?.features ?? features.value)
 
 function resetForm() {
   appId.value = status.value?.appId ?? ''
@@ -177,20 +171,29 @@ function disconnect(clear: boolean) {
             <section v-for="role in roles" :key="role">
               <strong>{{ t('feishu.role_' + role) }}</strong>
               <template v-for="action in actions" :key="action">
-                <label v-if="choosing || status.features[role].includes(action)">
-                  <input v-if="choosing" v-model="features[role]" type="checkbox" :value="action" :disabled="busy">
-                  {{ t('feishu.enable_' + (action === 'users' ? role + '_users' : action)) }}
-                </label>
+                <div v-if="choosing || selectedFeatures[role].includes(action)" class="permission-feature">
+                  <label>
+                    <input v-if="choosing" v-model="features[role]" type="checkbox" :value="action" :disabled="busy"
+                      :aria-describedby="selectedFeatures[role].includes(action) ? `feishu-scopes-${role}-${action}` : undefined">
+                    {{ t('feishu.enable_' + (action === 'users' ? role + '_users' : action)) }}
+                  </label>
+                  <ul v-if="selectedFeatures[role].includes(action)" :id="`feishu-scopes-${role}-${action}`"
+                    class="permission-scopes hint" :aria-label="t('feishu.required')">
+                    <li v-for="scope in status.scopeMap[role][action]" :key="scope"><code>{{ scope }}</code></li>
+                  </ul>
+                </div>
               </template>
-              <label v-if="role === 'user' && features.user.length && (choosing || status.features.refresh)">
-                <input v-if="choosing" v-model="features.refresh" type="checkbox" :disabled="busy">
-                {{ t('feishu.refresh') }}
-              </label>
-              <p v-if="permissions(role).length" class="hint">
-                {{ t('feishu.required') }}
-                <code v-for="scope in permissions(role)" :key="scope">{{ scope }}</code>
-              </p>
-              <p v-else class="hint">{{ t('feishu.disabled') }}</p>
+              <div v-if="role === 'user' && selectedFeatures.user.length && (choosing || selectedFeatures.refresh)" class="permission-feature">
+                <label>
+                  <input v-if="choosing" v-model="features.refresh" type="checkbox" :disabled="busy"
+                    :aria-describedby="selectedFeatures.refresh ? 'feishu-scopes-refresh' : undefined">
+                  {{ t('feishu.refresh') }}
+                </label>
+                <ul v-if="selectedFeatures.refresh" id="feishu-scopes-refresh" class="permission-scopes hint" :aria-label="t('feishu.required')">
+                  <li><code>offline_access</code></li>
+                </ul>
+              </div>
+              <p v-if="!selectedFeatures[role].length" class="hint">{{ t('feishu.disabled') }}</p>
             </section>
           </div>
           <p v-if="choosing" class="hint">{{ t('feishu.scopes') }}</p>
@@ -261,7 +264,17 @@ function disconnect(clear: boolean) {
   border-radius: var(--sui-radius-sm);
 }
 .permissions label { display: flex; align-items: center; gap: var(--sui-sp-2); }
-.permissions code { display: inline-block; margin-right: .5em; overflow-wrap: anywhere; }
+.permission-feature + .permission-feature {
+  border-top: 1px solid var(--sui-border);
+  padding-top: var(--sui-sp-2);
+}
+.permission-scopes {
+  margin: 0.15rem 0 0;
+  padding-inline-start: 1.25rem;
+  list-style: none;
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
 .actions { margin-top: var(--sui-sp-3); }
 .device-authorization { margin-top: var(--sui-sp-3); }
 .hint { color: var(--sui-fg-muted); }

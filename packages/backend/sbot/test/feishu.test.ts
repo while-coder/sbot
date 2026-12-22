@@ -186,7 +186,14 @@ test('Feishu tools enforce the selected identity, actions and current grant', as
     assert.equal(JSON.parse(appGroup.content[0].text).owner_id, recipient.id);
     assert.match(calls.at(-1)!, /Bearer bot$/);
     await service.begin();
-    assert.equal(scope, 'contact:contact.base:readonly contact:user.base:readonly im:chat:read');
+    const detailScopes = [
+        'contact:contact.base:readonly', 'contact:user.base:readonly',
+        'contact:user.email:readonly', 'contact:user.employee:readonly', 'contact:user.phone:readonly',
+    ];
+    const { scopeMap } = service.status();
+    assert.deepEqual(scopeMap.app.get_user, detailScopes);
+    assert.deepEqual(scopeMap.user.get_user, detailScopes);
+    assert.equal(scope, [...detailScopes, 'im:chat:read'].join(' '));
     await delay(1100);
     const details = tools();
     const [getUser, getGroup] = details.tools;
