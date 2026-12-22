@@ -372,7 +372,7 @@ class Config {
     const model = this.defaultAgentModelId();
     if (!this.agentExists(DEFAULT_AGENT_ID)) {
       this.saveAgent(DEFAULT_AGENT_ID, {
-        name: '通用助手',
+        name: '默认智能体',
         systemPrompt: `你是 sbot 的通用助手，帮助用户解决编程问题和处理日常事务。
 
 - 用简洁、准确的中文回答，技术术语和代码保留原文。

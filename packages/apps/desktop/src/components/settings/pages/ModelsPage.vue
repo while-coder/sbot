@@ -267,7 +267,7 @@ const providerOptions = computed(() =>
           :disabled="applyingModel || defaultModelOptions.length === 0"
           @change="applyDefaultModel"
         />
-        <template #hint>通用助手使用此模型</template>
+        <template #hint>默认智能体使用此模型</template>
       </SFormItem>
     </SFormSection>
     <SPageContent>
