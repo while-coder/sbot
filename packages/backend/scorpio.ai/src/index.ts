@@ -62,6 +62,9 @@ export {
   runtimeActivity,
 } from "./Core";
 
+export { beginMcpOAuth, oauthUrl } from "./AgentTool/McpOAuthTransport";
+export type { OAuthClientProvider, OAuthDiscoveryState, OAuthClientInformationMixed, OAuthTokens } from "./AgentTool/McpOAuthTransport";
+
 // ========================================
 // Model - 模型服务
 // ========================================

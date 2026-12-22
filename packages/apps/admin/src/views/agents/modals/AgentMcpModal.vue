@@ -11,6 +11,7 @@ import type { McpEntry, McpTool } from '@/shared/types'
 import { serverAddr } from '@/utils/mcpSchema'
 import { sourceBadgeStyle } from '@/utils/badges'
 import McpToolsModal from '@/components/modals/McpToolsModal.vue'
+import McpOAuthModal from '@/components/modals/McpOAuthModal.vue'
 import { SModal, SButton, SInput, SSelect, SFormItem, SFormSection, STab, STabs, SCheckCard, SEntityTable, type EntityTableColumn } from '@qingfeng346/ui-kit'
 
 const { t } = useI18n()
@@ -110,7 +111,7 @@ const exclusiveColumns = computed<EntityTableColumn[]>(() => [
   { key: 'name',        label: t('common.name'),        primary: true, ellipsis: true, width: '200px' },
   { key: 'description', label: t('common.description'), ellipsis: true },
   { key: 'address',     label: t('mcp.address_col'),    ellipsis: true, width: '220px' },
-  { key: 'ops',         label: t('common.ops'),         ops: true,     width: '190px' },
+  { key: 'ops',         label: t('common.ops'),         ops: true,     width: '260px' },
 ])
 
 const globalColumns = computed<EntityTableColumn[]>(() => [
@@ -248,7 +249,7 @@ const form = ref({
   headers: {} as Record<string, string>,
   command: '', args: [] as string[],
   env: {} as Record<string, string>,
-  cwd: '', toolTimeout: '', description: '',
+  cwd: '', toolTimeout: '', description: '', oauth: false,
 })
 const headerRows = ref<{ key: string; value: string }[]>([])
 const argsList   = ref<string[]>([])
@@ -266,7 +267,7 @@ function syncToForm() {
 }
 function openAdd() {
   editingName.value = null
-  form.value = { name: '', type: McpTransport.Http, url: '', headers: {}, command: '', args: [], env: {}, cwd: '', toolTimeout: '', description: '' }
+  form.value = { name: '', type: McpTransport.Http, url: '', headers: {}, command: '', args: [], env: {}, cwd: '', toolTimeout: '', description: '', oauth: false }
   syncFromForm()
   showModal.value = true
 }
@@ -278,6 +279,7 @@ function openEdit(id: string) {
     headers: { ...(s.headers || {}) }, command: s.command || '',
     args: [...(s.args || [])], env: { ...(s.env || {}) },
     cwd: s.cwd || '', toolTimeout: s.toolTimeout ? String(s.toolTimeout) : '',
+    oauth: s.oauth === true,
     description: (s as any).description || '',
   }
   syncFromForm()
@@ -292,6 +294,7 @@ async function save() {
     if (type === McpTransport.Http || type === McpTransport.Sse) {
       if (!url.trim()) { toast.show('error', t('mcp.error_url')); return }
       config.url = url.trim()
+      if (type === McpTransport.Http && form.value.oauth) config.oauth = true
       if (Object.keys(headers).length > 0) config.headers = headers
     } else {
       if (!command.trim()) { toast.show('error', t('mcp.error_command')); return }
@@ -379,6 +382,19 @@ const showToolsModal = ref(false)
 const toolsTitle     = ref('')
 const toolsList      = ref<McpTool[]>([])
 const toolsLoading   = ref(false)
+
+const oauthId = ref('')
+const showOAuth = ref(false)
+
+function authorize(id: string) {
+  oauthId.value = id
+  showOAuth.value = true
+}
+
+async function checkOAuth() {
+  await load()
+  await viewTools(oauthId.value)
+}
 
 async function viewTools(id: string) {
   toolsTitle.value = (servers.value[id] as any)?.name || id
@@ -505,6 +521,7 @@ defineExpose({ open })
             </template>
             <template #ops="{ row }">
               <div class="ops-cell">
+                <SButton v-if="row.oauth" type="outline" size="small" @click="authorize(row.id)">{{ t(row.oauthAuthorized ? 'mcp.oauth_renew' : 'mcp.oauth_authorize') }}</SButton>
                 <SButton type="outline" size="small" @click="viewTools(row.id)">{{ t('common.view') }}</SButton>
                 <SButton type="outline" size="small" @click="openEdit(row.id)">{{ t('common.edit') }}</SButton>
                 <SButton type="error" size="small" @click="remove(row.id)">{{ t('common.delete') }}</SButton>
@@ -530,6 +547,9 @@ defineExpose({ open })
       <template v-if="form.type === McpTransport.Http || form.type === McpTransport.Sse">
         <SFormItem :label="t('mcp.url_label') + ' *'">
           <SInput v-model:value="form.url" placeholder="http://example.com/mcp" />
+        </SFormItem>
+        <SFormItem v-if="form.type === McpTransport.Http" :label="t('mcp.oauth_authentication')">
+          <label><input v-model="form.oauth" type="checkbox" /> OAuth</label>
         </SFormItem>
         <SFormSection :title="t('mcp.headers_section')">
           <div v-for="(row, i) in headerRows" :key="i" style="display:flex;gap:8px;margin-bottom:6px">
@@ -596,6 +616,7 @@ defineExpose({ open })
       </template>
     </SModal>
 
+    <McpOAuthModal v-model:show="showOAuth" :endpoint="`${apiBase()}/${encodeURIComponent(oauthId)}`" @check="checkOAuth" />
     <McpToolsModal
       :visible="showToolsModal"
       :title="toolsTitle"

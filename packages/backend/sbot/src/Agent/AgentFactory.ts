@@ -20,6 +20,7 @@ import {
     T_SkillSystemPromptTemplate,
     loadSkillPrompt,
 } from "agent.skill";
+import { mcpOAuth } from "./McpOAuthService.js";
 import path from "path";
 import { type AgentTool } from "scorpio.ai";
 import { config, AgentMode, assertAgentModeAvailable, SingleAgentEntry, ReactAgentEntry } from "../Core/Config";
@@ -181,7 +182,7 @@ export class AgentFactory {
             toolService.registerToolFactory('__channel__', () => Promise.resolve(agentTools));
         }
 
-        toolService.registerMcpServers(config.getAgentMcpServers(agentName));
+        toolService.registerMcpServers(config.getAgentMcpServers(agentName), undefined, id => mcpOAuth.provider(agentName, id));
 
         // 工作目录级 MCP 自动导入：<workPath>/.mcp.json（最后注册，优先级最高）
         if (workspaceMcpPath) {

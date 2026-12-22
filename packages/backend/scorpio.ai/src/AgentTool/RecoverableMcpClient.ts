@@ -9,6 +9,7 @@ import type { ILogger } from "../Logger";
 import { formatError } from "../Core";
 import { isStdioConfig, isSseConfig, type MCPServerConfig } from "./MCPServerConfig";
 import { listAllTools, wrapMcpTools } from "./McpToolAdapter";
+import { createMcpOAuthTransport, type OAuthClientProvider } from "./McpOAuthTransport";
 
 // 远端 MCP 服务（HTTP / SSE / streamable_http）重启 / 进程重建 / 网络抖动后，
 // 缓存的 client 上的请求会失败。codex 的设计是在 transport 层精准识别 HTTP 404
@@ -76,6 +77,7 @@ export class RecoverableMcpClient {
         private readonly name: string,
         private readonly config: MCPServerConfig,
         private readonly logger?: ILogger,
+        private readonly oauthProvider?: OAuthClientProvider,
     ) {}
 
     /** 暴露给上层操作的统一入口：保证 state=ready 后取出当前 client */
@@ -131,6 +133,14 @@ export class RecoverableMcpClient {
         }
 
         const { url, headers } = this.config;
+        if (this.config.oauth) {
+            if (!this.oauthProvider) throw new Error("MCP OAuth authorization is required");
+            try {
+                return await this.connectWith(createMcpOAuthTransport(url, headers, this.oauthProvider));
+            } catch {
+                throw new Error("MCP OAuth connection failed. Check or renew authorization in MCP settings");
+            }
+        }
         const options = headers ? { requestInit: { headers } } : {};
 
         // 显式 sse：不做 streamable http 尝试

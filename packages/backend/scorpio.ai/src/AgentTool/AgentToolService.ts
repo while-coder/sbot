@@ -6,6 +6,7 @@ import { formatError } from "../Core";
 import { inject } from "../Core";
 import type { ProviderResult } from "./MCPTypes";
 import { RecoverableMcpClient } from "./RecoverableMcpClient";
+import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 
 interface ProviderEntry {
     factory: (params?: Record<string, any>) => Promise<ProviderResult>;
@@ -37,12 +38,16 @@ export class AgentToolService implements IAgentToolService {
         this.invalidate(name);
     }
 
-    registerMcpServers(mcpServers: MCPServers, allowedTools?: readonly string[]): void {
+    registerMcpServers(
+        mcpServers: MCPServers,
+        allowedTools?: readonly string[],
+        oauthProvider?: (id: string) => OAuthClientProvider | undefined,
+    ): void {
         if (Object.keys(mcpServers).length === 0) return;
         for (const [name, cfg] of Object.entries(mcpServers)) {
             this.providers.set(name, {
                 factory: async () => {
-                    const client = new RecoverableMcpClient(name, cfg, this.logger);
+                    const client = new RecoverableMcpClient(name, cfg, this.logger, oauthProvider?.(name));
                     const tools = await client.getTools();
                     return {
                         tools: allowedTools ? tools.filter(tool => allowedTools.includes(tool.name)) : tools,

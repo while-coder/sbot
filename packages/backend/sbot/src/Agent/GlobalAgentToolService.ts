@@ -5,6 +5,7 @@ import { z } from "zod";
 import { config } from "../Core/Config.js";
 import { loadPrompt } from "../Core/PromptLoader.js";
 import { createApplyPatchTool } from "./ApplyPatchTool.js";
+import { mcpOAuth } from "./McpOAuthService.js";
 
 export enum BuiltinProvider {
     Command = 'builtin_command',
@@ -38,7 +39,7 @@ export async function createBuiltinCommandTools(processOwner?: string, workdir?:
 }
 
 export function initGlobalAgentToolService() {
-    globalAgentToolService.registerMcpServers(config.getGlobalMcpServers());
+    globalAgentToolService.registerMcpServers(config.getGlobalMcpServers(), undefined, id => mcpOAuth.provider(undefined, id));
     globalAgentToolService.registerToolFactory(BuiltinProvider.Command, () => createBuiltinCommandTools(), '命令执行、文件补丁与图片查看');
     globalAgentToolService.registerMcpServers({
         [BuiltinProvider.Exa]: {

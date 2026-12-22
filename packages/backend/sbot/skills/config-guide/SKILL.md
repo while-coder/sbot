@@ -1,6 +1,6 @@
 ---
 name: config-guide
-description: "查看和修改 sbot 配置。用户说修改我的工作目录、切换当前会话的智能体、更改当前智能体的模型或系统提示词、启用工具或技能、保存为专属技能、恢复频道默认设置时使用。也用于管理会话配置、频道、模型、存储、MCP、记忆和事项模板。"
+description: "查看和修改运行中的 sbot 配置。用于修改会话或智能体设置、启用工具或技能、添加或接入 MCP 服务器（包括用户说「添加 MCP 工具」）、管理频道、模型、存储、记忆和事项模板。"
 ---
 
 # sbot 配置指南
@@ -26,7 +26,7 @@ description: "查看和修改 sbot 配置。用户说修改我的工作目录、
 
 ## 核心规则
 
-1. 优先用 HTTP API 读写配置。API 会做字段清洗、分配 UUID、刷新缓存或重载运行实例。
+1. 从 `<sbot-session>` 读取 `apiOrigin`，优先用该运行实例的 HTTP API 读写配置。API 可用时直接通过 API 操作。配置任务使用本指南和运行实例的 API；遇到未支持的能力或缺少参数时说明阻塞，只有用户要求排查实现时才搜索项目源码、构建产物或依赖。
 2. 直接修改配置文件前先核对运行实例所在用户的 `~/.sbot` 目录。会话配置通过 HTTP API 写入。文件方式保存后根据配置项判断是否需要重启或重载。
 3. 读取配置时掩码展示 `apiKey`、`cloudflareToken`、headers 里的 token、MCP env 中的 secret 等敏感值。
 4. 改配置前先 `GET /api/settings` 或读对应 API，确认现有 id 和引用关系；不要凭名字猜 UUID。
@@ -143,7 +143,18 @@ DELETE /api/agents/:id
 
 ## MCP
 
-全局 MCP 文件：`~/.sbot/mcp.json`。Agent 专属 MCP 文件：`~/.sbot/agents/<id>/mcp.json`。
+### 接入或启用 MCP
+
+1. 「添加 MCP 工具」通常指接入提供这些工具的 MCP 服务器。用户说「当前客户端」「当前会话」或「当前智能体」时，通过会话的 `effective-config` 确认 `resolved.agentId`，使用该 Agent 的专属入口。这会影响使用同一 Agent 的会话。用户明确要求全局时使用全局入口。上下文无法确定服务器、连接参数或作用范围时，询问缺少的信息。`codex-cli` 类型的 Agent 使用本机 Codex CLI 的配置。
+2. 先 GET 对应 MCP 列表，根据名称和连接配置确认是否已存在。全局服务器已存在且目标是让某个 Agent 使用它时，检查该 Agent 的 `mcp` 和 `mcpExclude`，需要时启用已有条目。若用户明确要求 Agent 专属配置，使用专属入口。
+3. Streamable HTTP 使用 `type: "http"`；仅使用 Streamable HTTP 时设 `automaticSSEFallback: false`。`type: "sse"` 用于旧版 SSE，`type: "stdio"` 使用 `command` 和 `args`，可选 `env` 和 `cwd`。使用服务端要求的静态认证时配置 `headers`。
+4. 用户要求 OAuth 时，保存 Streamable HTTP 配置并设置 `oauth: true`。用新增接口返回的配置 ID 调用同一范围的 `POST .../:id/oauth`，把 `data.url` 交给用户打开并在浏览器中授权。管理界面的「OAuth 授权」也可启动同一流程。登录和授权由用户完成。回读对应列表确认 `oauthAuthorized` 后调用 `details` 验证工具。OAuth 凭据由 sbot 后端保存并按配置共用，静态请求头中无需填写访问令牌。若远程部署，`httpUrl` 要设为用户浏览器可访问的 HTTPS 根地址，回调路径为 `/oauth/callback`。若授权服务不支持动态客户端注册，报告具体兼容性限制。
+5. 新增接口的 body 是单个服务器配置对象，例如 `{"name":"docs","type":"http","url":"https://example.com/mcp","oauth":true}`，服务端分配 ID。回读成功表示配置已保存；`details` 返回空工具列表时，报告工具可用性尚未验证。展示结果时掩码处理请求头和环境变量中的凭据。
+6. 通过 API 保存后，全局工具服务会刷新，原生 Agent 在下一轮请求创建时读取 MCP 配置。回到同一会话发起下一轮即可，正在执行的这一轮沿用该轮已加载的工具。
+
+### 文件与 API
+
+全局 MCP 文件为 `~/.sbot/mcp.json`，Agent 专属文件为 `~/.sbot/agents/<id>/mcp.json`。首次配置前文件可能尚未创建，API 可用时按列表和新增接口继续操作。
 
 两种读取格式都兼容：
 
@@ -167,12 +178,14 @@ POST   /api/mcp
 PUT    /api/mcp/:id
 DELETE /api/mcp/:id
 GET    /api/mcp/:id/details
+POST   /api/mcp/:id/oauth
 
 GET    /api/agents/:name/mcp
 POST   /api/agents/:name/mcp
 PUT    /api/agents/:name/mcp/:id
 DELETE /api/agents/:name/mcp/:id
 GET    /api/agents/:name/mcp/:id/details
+POST   /api/agents/:name/mcp/:id/oauth
 ```
 
 全局 MCP 修改会 `refreshGlobalAgentToolService()`。Agent 专属 MCP 只影响该 Agent。Agent 的 `mcp` 字段从全局集合中筛选：`'*'` 表示全选，`mcpExclude` 只在 `'*'` 时生效；专属 `mcp.json` 对该 Agent 始终可见。
@@ -180,8 +193,6 @@ GET    /api/agents/:name/mcp/:id/details
 `builtin_command` 提供 `exec_command`、`write_stdin`、`apply_patch` 和 `view_image`。补丁采用 Git unified diff，相对于会话工作目录应用。`view_image` 用工作目录内的相对路径加载图片供视觉模型查看。`builtin_exa` 提供 `web_search_exa`。ReAct 用 `spawn_agent` 后台启动已配置的子 Agent，用 `wait_agent` 取结果，用 `send_input` 引导运行中的原生子 Agent，用 `close_agent` 取消任务。可用原 `taskId` 续接已保存的子会话。
 
 `spawn_agent` 和 `send_input` 使用 `imagePaths` 把图片随指令交给子 Agent。会话附件使用消息中记录的完整 `filePath`，工作区图片使用相对于会话工作目录的路径。
-
-MCP entry 常见字段：`type` (`stdio`/`http`/`sse`), `command`, `args`, `env`, `url`, `headers`, `cwd`, `toolTimeout`。
 
 ## Skills
 
@@ -315,6 +326,6 @@ DELETE /api/agendas/:id
 | 改了 JSON 但行为没变 | 绕过 API，内存缓存或 channel/MCP/skill 缓存未刷新 |
 | 创建 Agent 报 `Invalid id` | id 含空白/路径非法字符，或首尾是 `-_.` |
 | Agent prompt 为空 | 检查 `system-prompt.md` |
-| MCP 工具没刷新 | 全局 MCP 未走 `/api/mcp`，或 Agent 专属 MCP 需要重建对应 Agent |
+| MCP 工具没出现 | 先确认 `details` 能列出工具，再核对目标 Agent 的 MCP 选择与排除设置，并在同一会话发起下一轮 |
 | memory/agenda 没启用 | profile 不存在、`enabled=false`，或 model 引用无效 |
 | Web channel 删除后又出现 | `ensureWebChannel()` 会自动补回 |

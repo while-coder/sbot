@@ -30,6 +30,8 @@ export interface McpItem {
   env?: Record<string, string>
   cwd?: string
   headers?: Record<string, string>
+  oauth?: boolean
+  oauthAuthorized?: boolean
   toolTimeout?: number
 }
 

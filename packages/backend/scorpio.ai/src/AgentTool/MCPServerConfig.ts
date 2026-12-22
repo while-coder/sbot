@@ -57,6 +57,7 @@ export type MCPHttpConfig = {
 };
 
 export type MCPServerConfig = (MCPStdioConfig | MCPHttpConfig) & {
+    oauth?: boolean;
     /** 服务器名称 - 扩展字段 */
     name?: string;
     /** Provider 描述 - 扩展字段 */

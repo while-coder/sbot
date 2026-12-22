@@ -115,6 +115,7 @@ export interface McpEntry {
   type: McpTransport
   url?: string
   headers?: Record<string, string>
+  oauth?: boolean
   command?: string
   args?: string[]
   env?: Record<string, string>
