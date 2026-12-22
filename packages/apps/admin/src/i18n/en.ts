@@ -139,6 +139,8 @@ export default {
     enable_chats: 'Search group chats',
     enable_app_users: 'Find users by email or phone',
     enable_user_users: 'Search users by name',
+    enable_get_group: 'View group details',
+    enable_get_user: 'View user details',
     enable_text: 'Send text messages',
     enable_file: 'Send files',
     refresh: 'Refresh authorization automatically (optional)',

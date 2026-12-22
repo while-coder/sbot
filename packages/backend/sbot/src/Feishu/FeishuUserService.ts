@@ -10,9 +10,13 @@ const apiOrigin = 'https://open.feishu.cn';
 const accountsOrigin = 'https://accounts.feishu.cn';
 const userSend = ['im:message', 'im:message.send_as_user'];
 const botSend = ['im:message:send_as_bot'];
+const details = {
+    get_group: ['im:chat:read'],
+    get_user: ['contact:contact.base:readonly', 'contact:user.base:readonly'],
+};
 const scopeMap = {
-    app: { chats: ['im:chat:read'], users: ['contact:user.id:readonly'], text: botSend, file: [...botSend, 'im:resource'] },
-    user: { chats: ['im:chat:read'], users: ['contact:user:search'], text: userSend, file: [...userSend, 'im:resource'] },
+    app: { chats: ['im:chat:read'], users: ['contact:user.id:readonly'], ...details, text: botSend, file: [...botSend, 'im:resource'] },
+    user: { chats: ['im:chat:read'], users: ['contact:user:search'], ...details, text: userSend, file: [...userSend, 'im:resource'] },
 };
 export type Identity = keyof typeof scopeMap;
 export type Action = keyof typeof scopeMap.app;
@@ -427,6 +431,22 @@ export class FeishuUserService {
                 const result = await this.searchUsers(identity, headers, query, pageToken, signal);
                 check(identity, 'users', signal);
                 return result;
+            },
+            getUser: async (identity: Identity, openId: string, signal?: AbortSignal) => {
+                const headers = await access(identity, 'get_user', signal);
+                const url = `${apiOrigin}/open-apis/contact/v3/users/${encodeURIComponent(openId)}?user_id_type=open_id`;
+                const { data } = await call(url, 'get user', { headers, signal });
+                check(identity, 'get_user', signal);
+                if (!data?.user) throw new FeishuError('Feishu returned no user details');
+                return data.user;
+            },
+            getGroup: async (identity: Identity, chatId: string, signal?: AbortSignal) => {
+                const headers = await access(identity, 'get_group', signal);
+                const url = `${apiOrigin}/open-apis/im/v1/chats/${encodeURIComponent(chatId)}?user_id_type=open_id`;
+                const { data } = await call(url, 'get group', { headers, signal });
+                check(identity, 'get_group', signal);
+                if (!data) throw new FeishuError('Feishu returned no group details');
+                return data;
             },
             send: async (identity: Identity, recipient: Recipient, message: OutgoingMessage, signal?: AbortSignal) => {
                 const action = 'file' in message ? 'file' : 'text';

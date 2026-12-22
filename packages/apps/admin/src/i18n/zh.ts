@@ -139,6 +139,8 @@ export default {
     enable_chats: '搜索群聊',
     enable_app_users: '查找用户（邮箱或手机号）',
     enable_user_users: '搜索用户（姓名）',
+    enable_get_group: '查看群聊详情',
+    enable_get_user: '查看用户详情',
     enable_text: '发送文本消息',
     enable_file: '发送文件消息',
     refresh: '自动续期（可选）',

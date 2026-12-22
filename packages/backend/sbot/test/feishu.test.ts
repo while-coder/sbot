@@ -111,6 +111,12 @@ test('Feishu tools enforce the selected identity, actions and current grant', as
                 has_more: auth === 'Bearer person' && !next, page_token: 'next',
             });
         }
+        if (path === '/open-apis/contact/v3/users/ou_friend' || path === '/open-apis/im/v1/chats/oc_group') {
+            assert.equal(new URL(url).searchParams.get('user_id_type'), 'open_id');
+            return path.endsWith('ou_friend')
+                ? ok({ user: { name: 'Friend', department_ids: ['od_test'] } })
+                : ok({ name: 'Team', owner_id: 'ou_friend' });
+        }
         if (path.endsWith('/files')) return ok({ file_key: 'uploaded' });
         if (path.endsWith('/messages')) return ok({ message_id: 'sent' });
         throw new Error(path);
@@ -171,7 +177,37 @@ test('Feishu tools enforce the selected identity, actions and current grant', as
     await service.send('cli_test', recipient, { text: 'hello' });
     assert.match(calls.at(-1)!, /Bearer bot$/);
 
+    await assert.rejects(mixed.getUser('user', recipient.id), /disabled/);
+    await configure(['get_group', 'get_user', 'text'], ['get_user', 'get_group']);
+    assert.deepEqual(tools().tools.map(tool => tool.name), ['feishu_get_user', 'feishu_get_group', 'feishu_send_text']);
+    await tools().tools[0].invoke({ openId: recipient.id });
+    assert.match(calls.at(-1)!, /Bearer bot$/);
+    const appGroup = await tools().tools[1].invoke({ chatId: 'oc_group' });
+    assert.equal(JSON.parse(appGroup.content[0].text).owner_id, recipient.id);
+    assert.match(calls.at(-1)!, /Bearer bot$/);
+    await service.begin();
+    assert.equal(scope, 'contact:contact.base:readonly contact:user.base:readonly im:chat:read');
+    await delay(1100);
+    const details = tools();
+    const [getUser, getGroup] = details.tools;
+    const profile = await getUser.invoke({ openId: recipient.id });
+    assert.deepEqual(JSON.parse(profile.content[0].text).department_ids, ['od_test']);
+    assert.match(calls.at(-1)!, /Bearer person$/);
+    assert.deepEqual(Object.keys(getUser.schema.properties), ['openId']);
+    assert.deepEqual(Object.keys(getGroup.schema.properties), ['chatId']);
+    await getGroup.invoke({ chatId: 'oc_group' });
+    assert.match(calls.at(-1)!, /Bearer person$/);
+    const confirmation = await details.approvalPreview({
+        name: 'feishu_send_text', args: { identity: 'app', recipient: 'oc_group', text: 'hello' },
+    });
+    assert.equal(confirmation?.args.recipient, 'Team (oc_group)');
+    const count = calls.length;
+    await assert.rejects(getGroup.invoke({ chatId: recipient.id }));
+    await assert.rejects(getUser.invoke({ openId: 'ou_friend/other' }));
+    assert.equal(calls.length, count);
+
     await configure(['text'], ['text', 'file']);
+    await assert.rejects(getUser.invoke({ openId: recipient.id }), /changed/);
     assert.equal(service.status().account, null);
     await service.begin();
     assert.equal(scope, 'im:message im:message.send_as_user im:resource');

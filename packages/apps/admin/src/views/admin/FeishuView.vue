@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { SButton, SCard, SInput, SPageContent, SPageToolbar } from '@qingfeng346/ui-kit'
 
 const roles = ['app', 'user'] as const
-const actions = ['chats', 'users', 'text', 'file'] as const
+const actions = ['chats', 'users', 'get_group', 'get_user', 'text', 'file'] as const
 type Role = typeof roles[number]
 type Action = typeof actions[number]
 type Features = Record<Role, Action[]> & { refresh: boolean }

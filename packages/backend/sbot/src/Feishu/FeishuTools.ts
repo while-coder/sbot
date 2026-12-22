@@ -7,6 +7,8 @@ import { appLookupField, FeishuError, feishuFileLimit, type Action, type Identit
 
 const sendText = 'feishu_send_text';
 const sendFile = 'feishu_send_file';
+const getUser = 'feishu_get_user';
+const getGroup = 'feishu_get_group';
 const search = 'feishu_search';
 const searchLimit = 50;
 const recipient = z.string().trim().regex(/^(oc|ou)_[\w-]{1,128}$/)
@@ -90,6 +92,8 @@ export function createFeishuTools(account: FeishuChatAccount, workPath: string, 
             ? schema.default('user').describe('Default to the signed-in user. Use app only when explicitly requested.')
             : schema.describe('Only the application bot is available. Use it only when explicitly requested.');
     };
+    const lookupIdentity = (action: 'get_user' | 'get_group') =>
+        account.enabled.user.includes(action) ? 'user' : 'app';
     const textSchema = textArgs.extend({ identity: identity('text') });
     const fileSchema = fileArgs.extend({ identity: identity('file') });
     async function searchByIdentity<T extends { name: string } & ({ chatId: string } | { openId: string })>(
@@ -124,7 +128,8 @@ export function createFeishuTools(account: FeishuChatAccount, workPath: string, 
     }
 
     const actionsByTool: Record<string, Action[]> = {
-        [search]: ['chats', 'users'], [sendText]: ['text'], [sendFile]: ['file'],
+        [search]: ['chats', 'users'], [getUser]: ['get_user'], [getGroup]: ['get_group'],
+        [sendText]: ['text'], [sendFile]: ['file'],
     };
     const tools = [
         createAgentTool({
@@ -154,6 +159,30 @@ export function createFeishuTools(account: FeishuChatAccount, workPath: string, 
                     if (item.name) recipientNames.set('chatId' in item ? item.chatId : item.openId, item.name);
                 }
                 return createSuccessResult(createTextContent(JSON.stringify({ chats, users })));
+            },
+        }),
+        createAgentTool({
+            name: getUser,
+            description: 'Get user details using the openId from feishu_search.',
+            schema: z.object({
+                openId: z.string().trim().regex(/^ou_[\w-]{1,128}$/),
+            }),
+            async func({ openId }, ctx) {
+                const details = await account.getUser(lookupIdentity('get_user'), openId, signalFor(ctx?.signal));
+                if (typeof details.name === 'string' && details.name) recipientNames.set(openId, details.name);
+                return createSuccessResult(createTextContent(JSON.stringify({ ...details, openId })));
+            },
+        }),
+        createAgentTool({
+            name: getGroup,
+            description: 'Get group details using the chatId from feishu_search.',
+            schema: z.object({
+                chatId: z.string().trim().regex(/^oc_[\w-]{1,128}$/),
+            }),
+            async func({ chatId }, ctx) {
+                const details = await account.getGroup(lookupIdentity('get_group'), chatId, signalFor(ctx?.signal));
+                if (typeof details.name === 'string' && details.name) recipientNames.set(chatId, details.name);
+                return createSuccessResult(createTextContent(JSON.stringify({ ...details, chatId })));
             },
         }),
         createAgentTool({
