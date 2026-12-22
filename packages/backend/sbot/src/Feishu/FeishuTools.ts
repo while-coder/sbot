@@ -83,8 +83,13 @@ export function createFeishuTools(account: FeishuChatAccount, workPath: string, 
     }
 
     const identities = (action: Action) => (['app', 'user'] as const).filter(id => account.enabled[id].includes(action));
-    const identity = (action: Action) => z.enum(identities(action) as [Identity, ...Identity[]])
-        .describe('app = application bot, user = signed-in person. Respect the requested identity. Ask before sending if both are available and unclear.');
+    const identity = (action: Action) => {
+        const available = identities(action);
+        const schema = z.enum(available as [Identity, ...Identity[]]);
+        return available.includes('user')
+            ? schema.default('user').describe('Default to the signed-in user. Use app only when explicitly requested.')
+            : schema.describe('Only the application bot is available. Use it only when explicitly requested.');
+    };
     const textSchema = textArgs.extend({ identity: identity('text') });
     const fileSchema = fileArgs.extend({ identity: identity('file') });
     async function searchByIdentity<T extends { name: string } & ({ chatId: string } | { openId: string })>(
