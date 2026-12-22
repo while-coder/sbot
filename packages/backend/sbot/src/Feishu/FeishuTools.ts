@@ -3,12 +3,12 @@ import { open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { createAgentTool, createSuccessResult, createTextContent, MessageRole, type ChatToolCall, type IAgentSaverService } from 'scorpio.ai';
 import { z } from 'zod';
-import { FeishuError, feishuFileLimit, type Action, type Identity, type FeishuChatAccount } from './FeishuUserService';
+import { appLookupField, FeishuError, feishuFileLimit, type Action, type Identity, type FeishuChatAccount } from './FeishuUserService';
 
-const sendMessage = 'feishu_send_message';
+const sendText = 'feishu_send_text';
 const sendFile = 'feishu_send_file';
-const searchChats = 'feishu_search_chats';
-const searchUsers = 'feishu_search_users';
+const search = 'feishu_search';
+const searchLimit = 50;
 const recipient = z.string().trim().regex(/^(oc|ou)_[\w-]{1,128}$/)
     .describe('Group chat ID (oc_…) or recipient open ID (ou_…). Use enabled Feishu searches to resolve names.');
 const textArgs = z.object({
@@ -87,40 +87,72 @@ export function createFeishuTools(account: FeishuChatAccount, workPath: string, 
         .describe('app = application bot, user = signed-in person. Respect the requested identity. Ask before sending if both are available and unclear.');
     const textSchema = textArgs.extend({ identity: identity('text') });
     const fileSchema = fileArgs.extend({ identity: identity('file') });
-    const actionByTool: Record<string, Action> = {
-        [searchChats]: 'chats', [searchUsers]: 'users', [sendMessage]: 'text', [sendFile]: 'file',
+    async function searchByIdentity<T extends { name: string } & ({ chatId: string } | { openId: string })>(
+        sources: Identity[],
+        fetchPage: (id: Identity, token?: string) => Promise<{ items: T[]; nextPageToken?: string }>,
+    ) {
+        const results = await Promise.all(sources.map(async id => {
+            const items: T[] = [];
+            const seen = new Set<string>();
+            let token: string | undefined;
+            do {
+                const page = await fetchPage(id, token);
+                items.push(...page.items.slice(0, searchLimit - items.length));
+                token = page.nextPageToken;
+                if (!token || items.length === searchLimit) break;
+                if (seen.has(token)) throw new FeishuError('Feishu search returned a repeated page token');
+                seen.add(token);
+            } while (true);
+            return { id, items };
+        }));
+        const merged = new Map<string, T & { identities: Identity[] }>();
+        for (const { id, items } of results) {
+            for (const item of items) {
+                const recipientId = 'chatId' in item ? item.chatId : item.openId;
+                const match = merged.get(recipientId) ?? { ...item, identities: [] as Identity[] };
+                if (!match.identities.includes(id)) match.identities.push(id);
+                if (item.name && (!match.name || id === 'user')) match.name = item.name;
+                merged.set(recipientId, match);
+            }
+        }
+        return [...merged.values()];
+    }
+
+    const actionsByTool: Record<string, Action[]> = {
+        [search]: ['chats', 'users'], [sendText]: ['text'], [sendFile]: ['file'],
     };
     const tools = [
         createAgentTool({
-            name: searchChats,
-            description: 'Search Feishu group chats visible to the authorized account by group name. If results are ambiguous, ask the user to choose the intended group before sending.',
+            name: search,
+            description: `Search Feishu groups and people by name, or look up a person by exact email or mobile number. Returns up to ${searchLimit} results per category per enabled identity (app = bot, user = signed-in person). Each result lists matching identities. Ask the user to disambiguate matches before sending.`,
             schema: z.object({
-                identity: identity('chats'),
-                query: z.string().trim().min(1).max(64),
-                pageToken: z.string().min(1).max(4096).optional().describe('Pass nextPageToken from a previous search.'),
-            }),
-            async func({ identity, query, pageToken }, ctx) {
-                const results = await account.searchChats(identity, query, pageToken, signalFor(ctx?.signal));
-                for (const chat of results.chats) if (chat.name) recipientNames.set(chat.chatId, chat.name);
-                return createSuccessResult(createTextContent(JSON.stringify(results)));
-            },
-        }),
-        createAgentTool({
-            name: searchUsers,
-            description: 'Resolve a Feishu open ID. App requires an exact email or mobile number. User searches by name. Ask the user to disambiguate matches before sending.',
-            schema: z.object({
-                identity: identity('users'),
                 query: z.string().trim().min(1).max(254),
-                pageToken: z.string().min(1).max(4096).optional(),
             }),
-            async func({ identity, query, pageToken }, ctx) {
-                const results = await account.searchUsers(identity, query, pageToken, signalFor(ctx?.signal));
-                for (const user of results.users) if (user.name) recipientNames.set(user.openId, user.name);
-                return createSuccessResult(createTextContent(JSON.stringify(results)));
+            async func({ query }, ctx) {
+                const signal = signalFor(ctx?.signal);
+                const chatSources = query.length <= 64 ? identities('chats') : [];
+                const userSources = identities('users').filter(id => id === 'user' || appLookupField(query));
+                if (!chatSources.length && !userSources.length) {
+                    throw new FeishuError('Group names must be at most 64 characters. Bot user lookup requires an email or mobile number.');
+                }
+                const [chats, users] = await Promise.all([
+                    searchByIdentity(chatSources, async (id, token) => {
+                        const page = await account.searchChats(id, query, token, signal);
+                        return { items: page.chats, nextPageToken: page.nextPageToken };
+                    }),
+                    searchByIdentity(userSources, async (id, token) => {
+                        const page = await account.searchUsers(id, query, token, signal);
+                        return { items: page.users, nextPageToken: page.nextPageToken };
+                    }),
+                ]);
+                for (const item of [...chats, ...users]) {
+                    if (item.name) recipientNames.set('chatId' in item ? item.chatId : item.openId, item.name);
+                }
+                return createSuccessResult(createTextContent(JSON.stringify({ chats, users })));
             },
         }),
         createAgentTool({
-            name: sendMessage,
+            name: sendText,
             description: 'Send a plain-text Feishu message as the selected Feishu identity. The user will confirm the sender, recipient and text before sending.',
             schema: textSchema,
             async func(args: z.infer<typeof textSchema>, ctx) {
@@ -141,10 +173,10 @@ export function createFeishuTools(account: FeishuChatAccount, workPath: string, 
                 return createSuccessResult(createTextContent(JSON.stringify(result)));
             },
         }),
-    ].filter(tool => identities(actionByTool[tool.name]).length > 0);
+    ].filter(tool => actionsByTool[tool.name].some(action => identities(action).length > 0));
 
     async function approvalPreview(call: ChatToolCall): Promise<ChatToolCall | undefined> {
-        const schema = call.name === sendMessage ? textSchema : call.name === sendFile ? fileSchema : undefined;
+        const schema = call.name === sendText ? textSchema : call.name === sendFile ? fileSchema : undefined;
         if (!schema) return;
         const input = schema.parse(call.args);
         const name = recipientNames.get(input.recipient);

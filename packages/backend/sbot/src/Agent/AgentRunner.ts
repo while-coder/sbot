@@ -161,6 +161,11 @@ export class AgentRunner {
                 );
                 const enabled = whitelist ? tools.filter(tool => whitelist.includes(tool.name)) : tools;
                 if (enabled.length) {
+                    const user = turn.account.account;
+                    if (user) {
+                        const info = JSON.stringify({ name: user.name, open_id: user.openId }).replaceAll('<', '\\u003c');
+                        dynamicPrompts.push(`<current-feishu-user>${info}</current-feishu-user>`);
+                    }
                     turnTools = [...(agentTools ?? []), ...enabled];
                     const names = new Set(enabled.map(tool => tool.name));
                     turnCallbacks = {

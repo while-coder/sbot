@@ -84,8 +84,33 @@ test('Feishu tools enforce the selected identity, actions and current grant', as
         if (path.endsWith('/token')) return Response.json({ access_token: 'person', scope });
         if (path.endsWith('/user_info')) return ok({ open_id: 'ou_self', name: 'Tester' });
         if (path.endsWith('/batch_get_id')) return ok({ user_list: [{ user_id: recipient.id }] });
-        if (path.endsWith('/user')) return ok({ users: [{ open_id: recipient.id, name: 'Friend' }] });
-        if (path.endsWith('/search')) return ok({ items: [{ meta_data: { chat_id: 'oc_group' } }] });
+        if (path.endsWith('/user')) {
+            const params = new URL(url).searchParams;
+            if (params.get('query') === 'Many') {
+                const offset = Number(params.get('page_token'));
+                return ok({
+                    users: Array.from({ length: 20 }, (_, i) => ({ open_id: `ou_${offset + i}` })),
+                    has_more: offset < 60, page_token: String(offset + 20),
+                });
+            }
+            return ok({ users: [{ open_id: recipient.id, name: 'Friend' }] });
+        }
+        if (path.endsWith('/search')) {
+            const next = new URL(url).searchParams.get('page_token');
+            if (JSON.parse(String(options.body)).query === 'Many') {
+                const offset = Number(next);
+                const source = auth === 'Bearer bot' ? 'app' : 'user';
+                return ok({
+                    items: Array.from({ length: 20 }, (_, i) => ({ meta_data: { chat_id: `oc_${source}_${offset + i}` } })),
+                    has_more: offset < 60, page_token: String(offset + 20),
+                });
+            }
+            const ids = next ? ['oc_group', 'oc_more'] : ['oc_group', auth === 'Bearer bot' ? 'oc_app' : 'oc_user'];
+            return ok({
+                items: ids.map(chat_id => ({ meta_data: { chat_id } })),
+                has_more: auth === 'Bearer person' && !next, page_token: 'next',
+            });
+        }
         if (path.endsWith('/files')) return ok({ file_key: 'uploaded' });
         if (path.endsWith('/messages')) return ok({ message_id: 'sent' });
         throw new Error(path);
@@ -103,20 +128,43 @@ test('Feishu tools enforce the selected identity, actions and current grant', as
     await assert.rejects(service.begin(), /No user features/);
     assert.equal(calls.length, 1);
     const bot = service.bindChat()!;
-    assert.deepEqual(tools().tools.map(tool => tool.name), ['feishu_search_chats', 'feishu_search_users', 'feishu_send_file']);
+    assert.deepEqual(tools().tools.map(tool => tool.name), ['feishu_search', 'feishu_send_file']);
     assert.equal((await bot.searchUsers('app', 'friend@example.com')).users[0].openId, recipient.id);
-    assert.equal((await bot.searchChats('app', 'Group')).chats[0].chatId, 'oc_group');
+    const search = tools().tools[0];
+    assert.deepEqual(Object.keys(search.schema.properties), ['query']);
+    const appOnly = await search.invoke({ query: 'Group' });
+    assert.deepEqual(JSON.parse(appOnly.content[0].text).users, []);
+    assert.deepEqual(JSON.parse(appOnly.content[0].text).chats[0].identities, ['app']);
     await assert.rejects(bot.send('app', recipient, { text: 'blocked' }), /disabled/);
     await bot.send('app', recipient, file);
     assert.deepEqual(calls.slice(-2), ['/open-apis/im/v1/files Bearer bot', '/open-apis/im/v1/messages Bearer bot']);
 
-    await configure(['text'], ['users']);
+    await configure(['text', 'chats', 'users'], ['users', 'chats']);
     await assert.rejects(bot.send('app', recipient, file), /changed/);
     await service.begin();
-    assert.equal(scope, 'contact:user:search');
-    assert.deepEqual(tools().tools.map(tool => tool.name), ['feishu_send_message']);
+    assert.equal(scope, 'contact:user:search im:chat:read');
+    assert.deepEqual(tools().tools.map(tool => tool.name), ['feishu_search', 'feishu_send_text']);
     await delay(1100);
     const mixed = service.bindChat()!;
+    for (const tool of tools().tools) assert.doesNotMatch(tool.description, /ou_self/);
+    const combined = tools().tools[0];
+    const result = JSON.parse((await combined.invoke({ query: 'Group' })).content[0].text);
+    assert.deepEqual(result.users, [{ openId: recipient.id, name: 'Friend', identities: ['user'] }]);
+    const email = JSON.parse((await combined.invoke({ query: 'friend@example.com' })).content[0].text);
+    assert.deepEqual(email.users, [{ openId: recipient.id, name: 'Friend', identities: ['app', 'user'] }]);
+    assert.deepEqual(result.chats.map((chat: any) => [chat.chatId, chat.identities]), [
+        ['oc_group', ['app', 'user']], ['oc_app', ['app']], ['oc_user', ['user']],
+        ['oc_more', ['user']],
+    ]);
+    const before = calls.length;
+    const many = JSON.parse((await combined.invoke({ query: 'Many' })).content[0].text);
+    assert.equal(calls.length - before, 9);
+    assert.equal(many.users.length, 50);
+    assert.equal(many.users[49].openId, 'ou_49');
+    for (const id of ['app', 'user']) {
+        assert.deepEqual(many.chats.filter((chat: any) => chat.identities.includes(id)).map((chat: any) => chat.chatId),
+            Array.from({ length: 50 }, (_, i) => `oc_${id}_${i}`));
+    }
     assert.equal((await mixed.searchUsers('user', 'Friend')).users[0].openId, recipient.id);
     assert.match(calls.at(-1)!, /Bearer person$/);
     await assert.rejects(mixed.send('user', recipient, { text: 'blocked' }), /disabled/);
@@ -131,7 +179,7 @@ test('Feishu tools enforce the selected identity, actions and current grant', as
     service = restart();
     const both = service.bindChat()!;
     assert.equal(both.account?.openId, 'ou_self');
-    assert.deepEqual(tools().tools.map(tool => tool.name), ['feishu_send_message', 'feishu_send_file']);
+    assert.deepEqual(tools().tools.map(tool => tool.name), ['feishu_send_text', 'feishu_send_file']);
     await both.send('user', recipient, file);
     assert.deepEqual(calls.slice(-2), ['/open-apis/im/v1/files Bearer person', '/open-apis/im/v1/messages Bearer person']);
     service.disconnect();

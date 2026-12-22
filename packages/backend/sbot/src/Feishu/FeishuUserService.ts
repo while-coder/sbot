@@ -30,6 +30,11 @@ function selection(input: any): Selection {
     return { app, user, refresh: user.length > 0 && input.refresh === true };
 }
 
+export function appLookupField(query: string) {
+    if (/^[^@\s]+@[^@\s]+$/.test(query)) return 'emails';
+    if (/^\+?\d{5,15}$/.test(query)) return 'mobiles';
+}
+
 function userScopes(features: Selection) {
     const scopes = new Set(features.user.flatMap(action => scopeMap.user[action]));
     if (features.refresh) scopes.add('offline_access');
@@ -464,12 +469,12 @@ export class FeishuUserService {
 
     private async searchUsers(identity: Identity, headers: ReturnType<typeof bearer>, query: string, pageToken?: string, signal?: AbortSignal) {
         if (identity === 'app') {
-            const email = /^[^@\s]+@[^@\s]+$/.test(query);
-            if (!email && !/^\+?\d{5,15}$/.test(query)) throw new FeishuError('App lookup requires an email address or mobile number');
+            const field = appLookupField(query);
+            if (!field) throw new FeishuError('App lookup requires an email address or mobile number');
             const { data } = await call(`${apiOrigin}/open-apis/contact/v3/users/batch_get_id?user_id_type=open_id`, 'user lookup', {
                 method: 'POST', signal,
                 headers: { ...headers, 'Content-Type': 'application/json' },
-                body: JSON.stringify(email ? { emails: [query] } : { mobiles: [query] }),
+                body: JSON.stringify({ [field]: [query] }),
             });
             const id = data?.user_list?.[0]?.user_id;
             return { users: typeof id === 'string' && /^ou_[\w-]+$/.test(id) ? [{ openId: id, name: query }] : [] };

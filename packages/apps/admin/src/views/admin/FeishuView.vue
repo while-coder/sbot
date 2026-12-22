@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { SButton, SCard, SInput, SPageContent, SPageToolbar, STextarea } from '@qingfeng346/ui-kit'
+import { SButton, SCard, SInput, SPageContent, SPageToolbar } from '@qingfeng346/ui-kit'
 
 const roles = ['app', 'user'] as const
 const actions = ['chats', 'users', 'text', 'file'] as const
@@ -25,26 +25,10 @@ const editingApp = ref(false)
 const editingPermissions = ref(false)
 const hasPermissions = computed(() => !!(status.value?.features.app.length || status.value?.features.user.length))
 const choosing = computed(() => editingPermissions.value || !hasPermissions.value)
-const receiveType = ref<'chat_id' | 'open_id'>('chat_id')
-const receiveId = ref('')
-const messageType = ref<'text' | 'file'>('text')
-const message = ref('')
-const attachment = ref<File>()
-const fileInput = ref<HTMLInputElement>()
 const busy = ref(false)
 const error = ref('')
-const sent = ref('')
 
 const features = ref<Features>({ app: [], user: [], refresh: false })
-const senderRole = ref<Role | ''>('')
-const senders = computed(() => roles.filter(role => {
-  const current = status.value
-  return current && (role === 'app' || current.account) &&
-    current.features[role].some(action => action === 'text' || action === 'file')
-}))
-const sendTypes = computed(() => senderRole.value
-  ? status.value?.features[senderRole.value].filter(action => action === 'text' || action === 'file') ?? []
-  : [])
 const needsSecret = computed(() => appId.value.trim() !== status.value?.appId)
 const editing = computed(() => !status.value?.appId || editingApp.value)
 
@@ -69,35 +53,14 @@ watch(() => features.value.user.length, count => {
   if (!count) features.value.refresh = false
 })
 
-watch(senders, available => {
-  if (!senderRole.value || !available.includes(senderRole.value)) {
-    senderRole.value = available.length === 1 ? available[0] : ''
-  }
-})
-
-watch(() => senderRole.value === 'app' ? status.value?.appId : senderRole.value === 'user' ? status.value?.account?.openId : null, () => {
-  receiveId.value = ''
-  message.value = ''
-  attachment.value = undefined
-  if (fileInput.value) fileInput.value.value = ''
-  sent.value = ''
-})
-
-watch(sendTypes, types => {
-  if (!types.includes(messageType.value)) {
-    messageType.value = types[0] === 'file' ? 'file' : 'text'
-    attachment.value = undefined
-  }
-})
-
-async function request<T>(suffix = '', method = 'GET', body?: Record<string, unknown> | FormData, signal?: AbortSignal): Promise<T> {
+async function request<T>(suffix = '', method = 'GET', body?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { 'X-Requested-With': 'sbot-admin' }
-  if (body && !(body instanceof FormData)) headers['Content-Type'] = 'application/json'
+  if (body) headers['Content-Type'] = 'application/json'
   const response = await fetch(`/api/feishu${suffix}`, {
     method,
     headers,
     signal,
-    body: body instanceof FormData ? body : body && JSON.stringify(body),
+    body: JSON.stringify(body),
   })
   const result = await response.json()
   if (!response.ok || !result.success) throw new Error(result.message || `HTTP ${response.status}`)
@@ -107,7 +70,6 @@ async function request<T>(suffix = '', method = 'GET', body?: Record<string, unk
 async function run(action: () => Promise<void>) {
   busy.value = true
   error.value = ''
-  sent.value = ''
   try {
     await action()
   } catch (cause) {
@@ -149,7 +111,6 @@ function configure() {
   return run(async () => {
     status.value = await request<Status>('', 'PUT', { appId: appId.value, appSecret: appSecret.value })
     resetForm()
-    attachment.value = undefined
   })
 }
 
@@ -183,34 +144,6 @@ function disconnect(clear: boolean) {
     await request(clear ? '' : '/account', 'DELETE')
     status.value = await request<Status>()
     resetForm()
-    attachment.value = undefined
-  })
-}
-
-function selectFile(event: Event) {
-  attachment.value = (event.target as HTMLInputElement).files?.[0]
-}
-
-function send() {
-  if (!senderRole.value || !sendTypes.value.includes(messageType.value)) return
-  const sender = senderRole.value === 'app' ? status.value?.appId : status.value?.account?.openId
-  if (busy.value || !sender) return
-  return run(async () => {
-    const recipient = { sender, receiveType: receiveType.value, receiveId: receiveId.value.trim() }
-    if (messageType.value === 'file') {
-      const file = attachment.value
-      if (!file?.size || file.size > 30 * 1024 * 1024) throw new Error(t('feishu.file_size'))
-      const form = new FormData()
-      for (const [key, value] of Object.entries(recipient)) form.set(key, value)
-      form.set('file', file)
-      await request('/files', 'POST', form)
-      attachment.value = undefined
-      if (fileInput.value) fileInput.value.value = ''
-    } else {
-      await request('/messages', 'POST', { ...recipient, text: message.value })
-      message.value = ''
-    }
-    sent.value = t('feishu.sent')
   })
 }
 </script>
@@ -286,41 +219,7 @@ function send() {
             <p v-if="status.authorizationError" class="error" role="alert">{{ status.authorizationError }}</p>
           </template>
         </SCard>
-
-        <SCard v-if="status && !editing && !choosing && senders.length" :title="t('feishu.compose')">
-          <div class="compose-form">
-            <label for="feishu-sender">{{ t('feishu.sender') }}</label>
-            <select id="feishu-sender" v-model="senderRole" :disabled="busy">
-              <option disabled value="">{{ t('feishu.choose_sender') }}</option>
-              <option v-for="role in senders" :key="role" :value="role">
-                {{ t('feishu.role_' + role) }} · {{ role === 'app' ? status.appId : status.account?.name }}
-              </option>
-            </select>
-            <template v-if="senderRole">
-              <label for="feishu-recipient">{{ t('feishu.recipient') }}</label>
-              <div class="recipient">
-                <select id="feishu-recipient" v-model="receiveType" :disabled="busy" @change="receiveId = ''">
-                  <option value="chat_id">{{ t('feishu.group') }}</option>
-                  <option value="open_id">{{ t('feishu.user') }}</option>
-                </select>
-                <SInput v-model:value="receiveId" :aria-label="t('feishu.recipient_id')" :placeholder="receiveType === 'chat_id' ? 'oc_…' : 'ou_…'" :disabled="busy" />
-              </div>
-              <label for="feishu-type">{{ t('feishu.content_type') }}</label>
-              <select id="feishu-type" v-model="messageType" :disabled="busy" @change="attachment = undefined">
-                <option v-for="kind in sendTypes" :key="kind" :value="kind">{{ t('feishu.' + kind) }}</option>
-              </select>
-              <STextarea v-if="messageType === 'text'" v-model:value="message" :rows="5" :aria-label="t('feishu.text')" :disabled="busy" />
-              <input v-else ref="fileInput" type="file" :aria-label="t('feishu.file')" :disabled="busy" @change="selectFile">
-              <div class="actions">
-                <SButton type="primary" :disabled="busy || !receiveId.trim() || (messageType === 'text' ? !message.trim() : !attachment)" @click="send">
-                  {{ t('feishu.send') }}
-                </SButton>
-              </div>
-            </template>
-          </div>
-        </SCard>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
-        <p v-if="sent" role="status">{{ sent }}</p>
       </div>
     </SPageContent>
   </div>
@@ -342,20 +241,10 @@ function send() {
   display: grid;
   gap: var(--sui-sp-2);
 }
-.recipient, .actions {
+.actions {
   display: flex;
   gap: var(--sui-sp-2);
   flex-wrap: wrap;
-}
-.recipient > :last-child { flex: 1; min-width: 10rem; }
-.compose-form select {
-  width: fit-content;
-  border: 1px solid var(--sui-border);
-  border-radius: var(--sui-radius-sm);
-  padding: var(--sui-sp-2);
-  color: inherit;
-  background: var(--sui-bg);
-  font: inherit;
 }
 .permissions {
   display: grid;
