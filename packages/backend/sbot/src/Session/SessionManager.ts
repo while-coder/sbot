@@ -2,7 +2,7 @@ import "reflect-metadata";
 import { ICommand, MessageType, MessageRole, MessageKind, type ChatToolCall, type ToolApproval, type MessageContent, trimContent, isEmptyContent, runtimeActivity } from "scorpio.ai";
 import { SessionManager, SessionService, SessionStatus, ChannelMessageArgs, ChannelSessionHandler, type SessionInfo } from "channel.base";
 import { type AgentTool } from "scorpio.ai";
-import { WEB_CHANNEL_ID } from "@sbot/shared";
+import { WEB_CHANNEL_ID, WsCommandType } from "@sbot/shared";
 import { config } from "../Core/Config";
 import { channelDataService, type EffectiveSession } from "./ChannelDataService";
 import { getSessionName } from "../utils";
@@ -414,6 +414,13 @@ export class SbotSessionManager extends SessionManager {
         const threadId = String(row.profileId);
         const session = this.getSession(threadId) as SbotSession | undefined;
         const route = this.actionRoute(row);
+        if (row.channelId === WEB_CHANNEL_ID && args[0] === WsCommandType.Abort && typeof args[1]?.askId === 'string') {
+            const id = args[1].askId;
+            if (this.getInfo(threadId)?.pendingAsk?.id !== id) {
+                await this.enqueueAsk(route, { id, reason: 'cancelled' });
+                return;
+            }
+        }
         if (typeof args[0]?.extraInfo === 'string') route.extraInfo = args[0].extraInfo;
         const handler = session?.actionHandler(route) ?? this.createChannel(route.channelType, new SbotSession(threadId, this), route.channelId);
         handler.onAskAnswer = async (id, answers) => {

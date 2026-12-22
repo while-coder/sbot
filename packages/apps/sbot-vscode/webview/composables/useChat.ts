@@ -137,7 +137,7 @@ export class VsCodeTransport implements IChatTransport {
 
   approveToolCall(profileId: string, payload: ToolApprovalPayload): void { cmd('approveToolCall', profileId, payload) }
   answerAsk(profileId: string, payload: AskAnswerPayload): void { cmd('answerAsk', profileId, payload) }
-  abort(profileId: string): void { cmd('abort', profileId) }
+  abort(profileId: string, askId?: string): void { cmd('abort', profileId, askId) }
 
   getSettings(): Promise<AppSettings> { return rpc('getSettings') }
   getSessionStatus(profileId: string): Promise<SessionStatus | null> { return rpc('getSessionStatus', profileId) }

@@ -29,7 +29,7 @@ export interface IChatTransport {
 
   approveToolCall(profileId: string, payload: ToolApprovalPayload): void
   answerAsk(profileId: string, payload: AskAnswerPayload): void
-  abort(profileId: string): void
+  abort(profileId: string, askId?: string): void
 
   getSettings(): Promise<AppSettings>
   getSessionStatus(profileId: string): Promise<SessionStatus | null>

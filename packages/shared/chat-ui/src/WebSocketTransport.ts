@@ -172,8 +172,8 @@ export class WebSocketTransport implements IChatTransport {
     this.wsSend({ type: 'ask', profileId, id: payload.askId, answers: payload.answers })
   }
 
-  abort(profileId: string): void {
-    this.wsSend({ type: 'abort', profileId })
+  abort(profileId: string, askId?: string): void {
+    this.wsSend({ type: 'abort', profileId, askId })
   }
 
   // ── Settings ──

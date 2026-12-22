@@ -224,7 +224,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, vscode.Disp
         client.send(args[0], { type: WsCommandType.Ask, id: args[1].askId, answers: args[1].answers });
         break;
       case 'abort':
-        client.send(args[0], { type: WsCommandType.Abort });
+        client.send(args[0], { type: WsCommandType.Abort, askId: args[1] });
         break;
       case 'ptyOpen':
         this.openPty(args[0]);

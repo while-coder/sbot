@@ -848,7 +848,7 @@ function onAnswer(payload: AskAnswerPayload) {
 function onAbort() {
   const id = activeProfileId.value
   if (!id) return
-  props.transport.abort(id)
+  props.transport.abort(id, pendingAsk.value?.id)
   isStreaming.value = false
   streamingContent.value = ''
 }

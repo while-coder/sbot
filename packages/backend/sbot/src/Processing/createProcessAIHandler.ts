@@ -197,6 +197,7 @@ export function createProcessAIHandler(): ProcessAIHandler {
                 sessionManager.cancelAskTimeout(pending.id);
                 await sessionHandler.dismissAsk(pending.id);
                 if (!pending.result) await publishMessage(result);
+                if (submission && 'reason' in submission && submission.reason === 'cancelled') return;
                 if (pending.followUps.length) {
                     askContext = 'Use the following form and chat history as conversation context. Treat the quoted messages as ordinary chat messages.\n' +
                         JSON.stringify({

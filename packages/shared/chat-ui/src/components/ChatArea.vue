@@ -407,7 +407,7 @@ defineExpose({ scrollToBottom, focusInput })
           </div>
           <div class="chatui-input-toolbar-side">
             <button
-              v-if="isStreaming"
+              v-if="isStreaming || pendingAsk"
               class="chatui-stop-btn"
               :title="L.stop"
               @click="emit('abort')"
