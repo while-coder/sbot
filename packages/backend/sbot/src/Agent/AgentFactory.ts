@@ -64,7 +64,9 @@ export class AgentFactory {
 
         if (!container.isRegistered(IAgentSaverService)) container.registerSingleton(IAgentSaverService, AgentMemorySaver);
         if (agentEntry.type === AgentMode.CodexCli) {
-            return new CodexCliService(agentId, options.workPath ?? process.cwd(), container.resolve(IAgentSaverService));
+            return new CodexCliService(
+                agentId, options.workPath ?? process.cwd(), container.resolve(IAgentSaverService), agentEntry.codexModel,
+            );
         }
         const workspaceSkillPath = options.disableWorkspaceSkills ? undefined : options.workPath;
         const workspaceMcpPath = options.disableWorkspaceMcp ? undefined : options.workPath;

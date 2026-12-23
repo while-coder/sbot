@@ -66,6 +66,7 @@ function activity(item: CodexEvent["params"]): { name: string; args: Record<stri
 
 interface CodexConnection {
     server: CodexAppServer;
+    model?: string;
     idleTimer?: ReturnType<typeof setTimeout>;
 }
 
@@ -90,16 +91,19 @@ export class CodexCliService extends AgentServiceBase {
 
     private readonly cwd: string;
     private readonly threadKey: string;
+    private readonly model?: string;
 
     constructor(
         agentId: string,
         cwd: string,
         saver: IAgentSaverService,
+        model?: string,
         private readonly openServer = (directory: string) => new CodexAppServer(directory),
     ) {
         super(undefined, saver);
         this.cwd = path.resolve(cwd);
         this.threadKey = `codex.thread:${agentId}:${this.cwd}`;
+        this.model = typeof model === "string" ? model.trim() || undefined : undefined;
     }
 
     async stream(query: MessageContent, callback: IAgentCallback, signal?: AbortSignal): Promise<ChatMessage[]> {
@@ -146,7 +150,7 @@ export class CodexCliService extends AgentServiceBase {
                 if (!existing.idleTimer) throw new Error("This Codex conversation is busy.");
                 clearTimeout(existing.idleTimer);
                 existing.idleTimer = undefined;
-                if (!previous || existing.server.signal.aborted) {
+                if (!previous || existing.server.signal.aborted || existing.model !== this.model) {
                     await CodexCliService.closeConnection(savedThread, existing);
                 } else {
                     connection = existing;
@@ -161,7 +165,7 @@ export class CodexCliService extends AgentServiceBase {
             if (!server) {
                 if (previous && CodexCliService.connections.has(previous)) throw new Error("This Codex conversation is busy.");
                 server = this.openServer(this.cwd);
-                connection = { server };
+                connection = { server, model: this.model };
                 if (previous) {
                     connectionKey = previous;
                     CodexCliService.connections.set(previous, connection);
@@ -170,7 +174,7 @@ export class CodexCliService extends AgentServiceBase {
                 await server.initialize();
                 const started = previous
                     ? await this.resumeThread(server, previous, signal)
-                    : await server.request("thread/start", { cwd: this.cwd });
+                    : await server.request("thread/start", { cwd: this.cwd, model: this.model });
                 threadId = started.thread?.id;
                 if (typeof threadId !== "string" || (previous && threadId !== previous)) throw new Error("Codex did not open the expected thread.");
                 if (!previous) {
@@ -281,11 +285,13 @@ export class CodexCliService extends AgentServiceBase {
     }
 
     private async resumeThread(server: CodexAppServer, threadId: string, signal?: AbortSignal) {
+        // Omitting the model on resume keeps the model saved in the thread history.
+        const model = this.model ?? await this.readDefaultModel(server);
         const retryDelays = [250, 500, 1_000, 2_000];
         for (let attempt = 0; ; attempt++) {
             if (signal?.aborted) throw new AgentCancelledError();
             try {
-                return await server.request("thread/resume", { threadId, cwd: this.cwd, excludeTurns: true });
+                return await server.request("thread/resume", { threadId, cwd: this.cwd, model, excludeTurns: true });
             } catch (error) {
                 if (!(error instanceof Error) || error.message !== `thread ${threadId} already has an active writer`) throw error;
                 const retryDelay = retryDelays[attempt];
@@ -295,6 +301,17 @@ export class CodexCliService extends AgentServiceBase {
                 await delay(retryDelay, undefined, { signal });
             }
         }
+    }
+
+    private async readDefaultModel(server: CodexAppServer): Promise<string | undefined> {
+        const { config } = await server.request("config/read", { cwd: this.cwd, includeLayers: false });
+        if (config?.model) return config.model;
+
+        const models = await server.listModels({
+            modelProvider: config?.model_provider,
+            includeHidden: true,
+        });
+        return models.find(entry => entry.isDefault)?.model;
     }
 
     private async forwardSteering(

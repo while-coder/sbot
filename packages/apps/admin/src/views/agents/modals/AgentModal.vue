@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiFetch } from '@/shared/api'
 import { store } from '@/shared/store'
@@ -38,12 +38,45 @@ const form = ref({
   tags: [] as string[],
   type: AgentMode.Single as string,
   model: '',
+  codexModel: '',
   compactModel: '',
   systemPrompt: '',
   autoApproveAllTools: false,
   modelCallTimeout: undefined as number | undefined,
 })
 const tempSubAgents = ref<SubAgentRef[]>([])
+const codexModels = ref<{ id: string; displayName: string }[]>([])
+const codexModelsLoading = ref(false)
+const codexModelsError = ref(false)
+const codexModelOptions = computed(() => {
+  const options = [{ value: '', label: t('agents.codex_model_default') }]
+  for (const { id, displayName } of codexModels.value) {
+    options.push({ value: id, label: displayName === id ? id : `${displayName} (${id})` })
+  }
+  const current = form.value.codexModel
+  if (current && !codexModels.value.some(model => model.id === current)) {
+    options.push({ value: current, label: current })
+  }
+  return options
+})
+
+async function loadCodexModels() {
+  if (codexModelsLoading.value) return
+  codexModelsLoading.value = true
+  codexModelsError.value = false
+  try {
+    const result = await apiFetch('/api/agents/codex/models')
+    codexModels.value = result.data
+  } catch {
+    codexModelsError.value = true
+  } finally {
+    codexModelsLoading.value = false
+  }
+}
+
+watch(() => showModal.value && form.value.type === AgentMode.CodexCli, active => {
+  if (active) void loadCodexModels()
+})
 
 function open(id?: string) {
   if (id) {
@@ -55,6 +88,7 @@ function open(id?: string) {
       tags: Array.isArray((a as any).tags) ? [...(a as any).tags] : [],
       type: a.type || AgentMode.Single,
       model: a.model || '',
+      codexModel: typeof a.codexModel === 'string' ? a.codexModel : '',
       compactModel: (a as any).compactModel || '',
       systemPrompt: a.systemPrompt || '',
       autoApproveAllTools: !!(a as any).autoApproveAllTools,
@@ -65,7 +99,7 @@ function open(id?: string) {
     editingId.value = null
     tempSubAgents.value = []
     form.value = {
-      id: '', name: '', tags: [], type: AgentMode.Single, model: '', compactModel: '',
+      id: '', name: '', tags: [], type: AgentMode.Single, model: '', codexModel: '', compactModel: '',
       systemPrompt: '',
       autoApproveAllTools: false, modelCallTimeout: undefined,
     }
@@ -84,7 +118,9 @@ async function save() {
   }
   try {
     const config: AgentConfig = { type }
-    if (type !== AgentMode.CodexCli) {
+    if (type === AgentMode.CodexCli) {
+      config.codexModel = form.value.codexModel.trim() || undefined
+    } else {
       config.model = form.value.model
       if (form.value.systemPrompt) config.systemPrompt = form.value.systemPrompt
       if (form.value.autoApproveAllTools) config.autoApproveAllTools = true
@@ -216,7 +252,16 @@ defineExpose({ open })
       ]" />
     </SFormItem>
 
-    <SHint v-if="form.type === AgentMode.CodexCli">{{ t('agents.codex_cli_hint') }}</SHint>
+    <template v-if="form.type === AgentMode.CodexCli">
+      <SHint>{{ t('agents.codex_cli_hint') }}</SHint>
+      <SFormItem :label="t('agents.model_col')" :hint="codexModelsLoading ? t('common.loading') : undefined">
+        <SSelect v-model:value="form.codexModel" :options="codexModelOptions" :disabled="codexModelsLoading" />
+      </SFormItem>
+      <template v-if="codexModelsError">
+        <SHint>{{ t('agents.codex_models_error') }}</SHint>
+        <SButton type="outline" size="small" @click="loadCodexModels">{{ t('agents.codex_models_retry') }}</SButton>
+      </template>
+    </template>
     <template v-else>
     <!-- 系统提示词 -->
     <SFormItem :label="t('agents.system_prompt')">

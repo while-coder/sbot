@@ -79,6 +79,7 @@ export interface ReactAgentEntry extends ToolAgentEntry {
  */
 export interface CodexCliAgentEntry extends BaseAgentEntry {
   type: AgentMode.CodexCli;
+  codexModel?: string;
 }
 
 export type AgentEntry = SingleAgentEntry | ReactAgentEntry | CodexCliAgentEntry;

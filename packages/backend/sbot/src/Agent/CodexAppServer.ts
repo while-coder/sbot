@@ -7,6 +7,12 @@ import { PassThrough } from "node:stream";
 
 type JsonObject = Record<string, any>;
 
+interface CodexModel {
+    model: string;
+    displayName: string;
+    isDefault: boolean;
+}
+
 interface PendingRequest {
     resolve(result: JsonObject): void;
     reject(error: Error): void;
@@ -94,6 +100,25 @@ export class CodexAppServer {
             capabilities: null,
         });
         this.write({ method: "initialized" });
+    }
+
+    async listModels(options: { modelProvider?: string; includeHidden?: boolean } = {}): Promise<CodexModel[]> {
+        const models = new Map<string, CodexModel>();
+        let cursor: string | undefined;
+        do {
+            const { data, nextCursor } = await this.request("model/list", { ...options, cursor });
+            if (!Array.isArray(data)) throw new Error("Codex App Server returned an invalid model list");
+            for (const entry of data) {
+                if (typeof entry?.model !== "string" || !entry.model) continue;
+                models.set(entry.model, {
+                    model: entry.model,
+                    displayName: typeof entry.displayName === "string" && entry.displayName ? entry.displayName : entry.model,
+                    isDefault: entry.isDefault === true,
+                });
+            }
+            cursor = typeof nextCursor === "string" && nextCursor ? nextCursor : undefined;
+        } while (cursor);
+        return [...models.values()];
     }
 
     async request(method: string, params: JsonObject, timeoutMs = 30_000): Promise<JsonObject> {

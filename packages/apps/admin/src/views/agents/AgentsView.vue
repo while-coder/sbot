@@ -24,6 +24,11 @@ const { t } = useI18n()
 const agents = computed(() => store.settings.agents || {})
 type AgentRow = Record<string, any> & { id: string }
 
+function agentModelName(row: AgentRow): string {
+  if (row.type === AgentMode.CodexCli) return row.codexModel || ''
+  return row.model ? modelName(row.model) : ''
+}
+
 type SortKey = 'default' | 'name-asc' | 'name-desc' | 'type-asc' | 'type-desc' | 'model-asc' | 'model-desc'
 const sortBy = ref<SortKey>('default')
 const sortOptions = computed(() => [
@@ -41,14 +46,13 @@ const sortedAgentRows = computed<AgentRow[]>(() => {
   const rows = Object.entries(agents.value).map(([id, a]) => ({ id, ...(a as any) }))
   const cmp = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' })
   const nameOf = (r: AgentRow) => r.name || r.id || ''
-  const modelOf = (r: AgentRow) => r.model ? modelName(r.model) : ''
   switch (sortBy.value) {
     case 'name-asc':   return rows.sort((a, b) =>  cmp(nameOf(a), nameOf(b)))
     case 'name-desc':  return rows.sort((a, b) => -cmp(nameOf(a), nameOf(b)))
     case 'type-asc':   return rows.sort((a, b) => typeOrder(a.type) - typeOrder(b.type) || cmp(nameOf(a), nameOf(b)))
     case 'type-desc':  return rows.sort((a, b) => typeOrder(b.type) - typeOrder(a.type) || cmp(nameOf(a), nameOf(b)))
-    case 'model-asc':  return rows.sort((a, b) =>  cmp(modelOf(a), modelOf(b)) || cmp(nameOf(a), nameOf(b)))
-    case 'model-desc': return rows.sort((a, b) => -cmp(modelOf(a), modelOf(b)) || cmp(nameOf(a), nameOf(b)))
+    case 'model-asc':  return rows.sort((a, b) =>  cmp(agentModelName(a), agentModelName(b)) || cmp(nameOf(a), nameOf(b)))
+    case 'model-desc': return rows.sort((a, b) => -cmp(agentModelName(a), agentModelName(b)) || cmp(nameOf(a), nameOf(b)))
     default:           return rows.sort((a, b) => typeOrder(a.type) - typeOrder(b.type))
   }
 })
@@ -403,7 +407,7 @@ async function saveMcpParams() {
         </template>
 
         <template #model="{ row }">
-          {{ row.model ? modelName(row.model) : '-' }}
+          {{ agentModelName(row) || '-' }}
         </template>
 
         <template #ops="{ row }">
@@ -435,7 +439,7 @@ async function saveMcpParams() {
                   <SInfoRow :label="t('common.type')">
                     <span class="type-tag">{{ row.type }}</span>
                   </SInfoRow>
-                  <SInfoRow v-if="row.model" :label="t('agents.model_col')">{{ modelName(row.model) }}</SInfoRow>
+                  <SInfoRow v-if="agentModelName(row)" :label="t('agents.model_col')">{{ agentModelName(row) }}</SInfoRow>
                   <SInfoRow v-if="row.saver" :label="t('agents.storage_label')" mono>{{ row.saver }}</SInfoRow>
                   <SInfoRow v-if="row.type !== AgentMode.CodexCli" :label="t('agents.tab_skills')">
                     <span v-if="row.skills === '*'" class="config-badge config-badge-info">{{ t('agents.use_all') }}</span>

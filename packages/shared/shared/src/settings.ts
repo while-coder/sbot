@@ -129,6 +129,8 @@ export interface AgentConfig {
   type: AgentMode | string
   tags?: string[]
   model?: string
+  /** Codex CLI model ID. Omit to use the local Codex configuration. */
+  codexModel?: string
   systemPrompt?: string
   // 所有模式
   autoApproveTools?: string[]

@@ -1,4 +1,5 @@
 import express from 'express';
+import { CodexAppServer } from '../../Agent/CodexAppServer';
 import { config, isValidAgentId, AgentMode } from '../../Core/Config';
 import { api, throwBad } from '../../utils';
 import { resolveAgentMcp, resolveAgentSkills } from './agentCapabilities';
@@ -15,6 +16,17 @@ export class AgentRoutes {
     register(app: express.Application, _ctx: RouteContext): void {
         // List all agents
         app.get('/api/agents', api(() => config.listAgents()));
+
+        app.get('/api/agents/codex/models', api(async () => {
+            const server = new CodexAppServer(process.cwd());
+            try {
+                await server.initialize();
+                const models = await server.listModels();
+                return models.map(({ model, displayName }) => ({ id: model, displayName }));
+            } finally {
+                await server.close();
+            }
+        }));
 
         // Create agent
         app.post('/api/agents', api(req => {

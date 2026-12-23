@@ -135,7 +135,7 @@ DELETE /api/agents/:id
 | --- | --- |
 | `single` | `name`, `type`, `model`, `systemPrompt`, `compactModel?`, `mcp?`, `mcpExclude?`, `mcpParams?`, `skills?`, `modelCallTimeout?`, `autoApprove*?`, `tags?` |
 | `react` | single 工具字段 + `agents: { id, desc }[]`，其中 `id` 指向其他 Agent |
-| `codex-cli` | `name`, `type`, `tags?`；模型和工具由本机 Codex CLI 配置决定 |
+| `codex-cli` | `name`, `type`, `tags?`, `codexModel?`。填写 Codex 模型 ID 可覆盖本机 Codex CLI 的默认模型 |
 
 旧 `generative` 配置需要先选择仍受支持的模式，再按该模式配置字段。迁移到 `single` 后应验证模型的流式调用与多模态输出。
 
