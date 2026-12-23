@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import path from "node:path";
 import {
-    AgentCancelledError, AgentServiceBase, MessageRole, ToolApproval,
+    AgentCancelledError, AgentServiceBase, MessageRole,
     type ChatMessage, type IAgentCallback, type IAgentSaverService, type MessageContent, type TurnSteering,
 } from "scorpio.ai";
 import { CodexAppServer, type CodexEvent } from "./CodexAppServer";
@@ -185,9 +185,9 @@ export class CodexCliService extends AgentServiceBase {
             if (typeof turnId !== "string") throw new Error("Codex did not return a turn ID.");
             if (!previous) await this.saverService.setMetadata(this.threadKey, threadId);
 
-            const approvalSignal = signal ? AbortSignal.any([signal, server.signal]) : server.signal;
+            const turnSignal = signal ? AbortSignal.any([signal, server.signal]) : server.signal;
             if (callback.steering) {
-                const steerSignal = AbortSignal.any([approvalSignal, turnEnded.signal]);
+                const steerSignal = AbortSignal.any([turnSignal, turnEnded.signal]);
                 steeringDone = this.forwardSteering(server, threadId, turnId, callback.steering, steerSignal)
                     .catch(error => this.recordException(error));
             }
@@ -201,7 +201,7 @@ export class CodexCliService extends AgentServiceBase {
                     continue;
                 }
                 if (event.id !== undefined) {
-                    await this.approve(server, event, callback, approvalSignal);
+                    this.respondToRequest(server, event, turnSignal);
                     continue;
                 }
                 if (event.method === "item/agentMessage/delta" && typeof params.delta === "string" && typeof params.itemId === "string") {
@@ -330,31 +330,18 @@ export class CodexCliService extends AgentServiceBase {
         }
     }
 
-    private async approve(server: CodexAppServer, event: CodexEvent, callback: IAgentCallback, signal: AbortSignal): Promise<void> {
+    private respondToRequest(server: CodexAppServer, event: CodexEvent, signal: AbortSignal): void {
         const { id, method, params } = event;
-        const kind = method === "item/commandExecution/requestApproval" ? "command"
-            : method === "item/fileChange/requestApproval" ? "file_change"
-            : method === "item/permissions/requestApproval" ? "permissions"
-            : undefined;
-        if (!kind) {
-            if (method === "mcpServer/elicitation/request") server.respond(id, { action: "decline", content: null, _meta: null });
-            else server.rejectRequest(id, method);
-            return;
-        }
-        const { command, cwd, reason, grantRoot, permissions, networkApprovalContext, availableDecisions } = params;
-        const approval = await callback.approveExternalTool?.({
-            id: params.itemId,
-            name: `codex_${kind}`,
-            approvalOnce: true,
-            args: Object.fromEntries(Object.entries({ command, cwd, reason, grantRoot, permissions, networkApprovalContext, availableDecisions })
-                .filter(([, value]) => value != null)),
-        }, signal);
-        const allowed = !signal.aborted && approval !== undefined && approval !== ToolApproval.Deny;
-        if (kind === "permissions") {
-            server.respond(id, { permissions: allowed ? permissions : {}, scope: "turn" });
-        } else {
+        if (method === "item/permissions/requestApproval") {
+            server.respond(id, { permissions: signal.aborted ? {} : params.permissions, scope: "turn" });
+        } else if (method === "item/commandExecution/requestApproval" || method === "item/fileChange/requestApproval") {
+            const { availableDecisions } = params;
             const supportsAccept = !Array.isArray(availableDecisions) || availableDecisions.includes("accept");
-            server.respond(id, { decision: allowed && supportsAccept ? "accept" : "decline" });
+            server.respond(id, { decision: !signal.aborted && supportsAccept ? "accept" : "decline" });
+        } else if (method === "mcpServer/elicitation/request") {
+            server.respond(id, { action: "decline", content: null, _meta: null });
+        } else {
+            server.rejectRequest(id, method);
         }
     }
 }
