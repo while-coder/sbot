@@ -3,6 +3,7 @@ import { SMessageHost } from '@qingfeng346/ui-kit'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import AdminHeaderActions from '@/components/AdminHeaderActions.vue'
+import { desktopSettingsTheme } from '@/shared/desktopSettings'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -11,7 +12,7 @@ const logoUrl = import.meta.env.BASE_URL + 'logo.svg'
 
 <template>
   <div class="admin-shell">
-    <header class="admin-header">
+    <header v-if="!desktopSettingsTheme" class="admin-header">
       <div class="admin-title">
         <img :src="logoUrl" width="26" height="26" alt="" />
         <h1>SBot</h1>

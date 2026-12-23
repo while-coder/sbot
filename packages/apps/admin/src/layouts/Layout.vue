@@ -9,6 +9,7 @@ import { skillsManager } from '@/managers/skillsManager'
 import { settingsManager } from '@/managers/settingsManager'
 import { fetchLatestRelease, compareSemver } from '@sbot/shared'
 import { useResponsive } from '../composables/useResponsive'
+import { desktopSettingsTheme } from '@/shared/desktopSettings'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -214,11 +215,11 @@ onUnmounted(onResizeEnd)
 <template>
   <div
     class="settings-layout"
-    :class="{ 'settings-sidebar-collapsed': !isMobile && sidebarCollapsed }"
+    :class="{ 'settings-sidebar-collapsed': !desktopSettingsTheme && !isMobile && sidebarCollapsed }"
     :style="{ '--settings-sidebar-width': `${sidebarWidth}px` }"
     @keydown.esc="closeMobileSidebar"
   >
-    <Teleport to="#admin-sidebar-toggle-slot" :disabled="!isMobile">
+    <Teleport v-if="!desktopSettingsTheme" to="#admin-sidebar-toggle-slot" :disabled="!isMobile">
       <button
         ref="sidebarToggleButton"
         type="button"
@@ -243,6 +244,7 @@ onUnmounted(onResizeEnd)
     </Teleport>
     <div v-if="isMobile && sidebarOpen" class="sidebar-overlay" @click="closeMobileSidebar"></div>
     <nav
+      v-if="!desktopSettingsTheme"
       v-show="isMobile || !sidebarCollapsed"
       ref="sidebarNav"
       id="settings-sidebar"

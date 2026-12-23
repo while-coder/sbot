@@ -145,6 +145,7 @@ onUnmounted(() => {
     width="xl"
     draggable
     :mask-closable="false"
+    :body-scrollable="false"
     class="settings-modal"
   >
     <SettingsApp v-if="settingsOpen" :key="settingsNavigation" :initial-page="settingsPage" :backend-ready="ready" />
@@ -164,15 +165,11 @@ onUnmounted(() => {
 /* SModal teleport 到 body，需用全局样式定制设置 modal：撑高 + 去掉 body 默认内边距。
    注意透传 class 落在遮罩层 .s-modal-overlay 上，高度必须选中其内的 .s-modal-box；
    若直接设在遮罩上，fixed+inset:0 的遮罩会变成顶部 780px 的一条，底部漏出未遮暗的背景 */
-.settings-modal .s-modal-box {
+.settings-modal > .s-modal-box {
   height: min(86vh, 780px);
 }
-.settings-modal .s-modal-body {
-  padding: 0;
-  display: flex;
-}
-.settings-modal .s-modal-body > * {
+.settings-modal > .s-modal-box > .s-modal-body {
   flex: 1;
-  min-width: 0;
+  padding: 0;
 }
 </style>

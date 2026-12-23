@@ -1,6 +1,7 @@
 import { createI18n } from 'vue-i18n'
 import zh from './zh'
 import en from './en'
+import { desktopSettingsTheme } from '@/shared/desktopSettings'
 
 const STORAGE_KEY = 'sbot_locale'
 const supported = ['zh', 'en']
@@ -18,7 +19,7 @@ export function saveLocale(locale: string) {
 
 export const i18n = createI18n({
   legacy: false,
-  locale: detectLocale(),
+  locale: desktopSettingsTheme ? 'zh' : detectLocale(),
   fallbackLocale: 'en',
   messages: { zh, en },
 })
