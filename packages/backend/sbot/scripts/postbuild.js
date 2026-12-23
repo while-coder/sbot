@@ -34,11 +34,8 @@ function resolveVersion(name, version) {
 // 读取自身的 package.json
 const selfPkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf-8'));
 
-// 读取 ReleaseNote.md / ReleaseNote.zh.md（位于 packages/backend/sbot/）
-const releaseNotePath = path.join(rootDir, 'ReleaseNote.md');
-const releaseNoteZhPath = path.join(rootDir, 'ReleaseNote.zh.md');
-const releaseNote = fs.existsSync(releaseNotePath) ? fs.readFileSync(releaseNotePath, 'utf-8').trim() : '';
-const releaseNoteZh = fs.existsSync(releaseNoteZhPath) ? fs.readFileSync(releaseNoteZhPath, 'utf-8').trim() : '';
+const releaseNotes = require('../../../../scripts/changelog');
+const releaseNote = releaseNotes(selfPkg.version) || `Release ${selfPkg.version}`;
 
 // 递归扫描 monorepo 的 packages/，建立 packageName -> dir 映射。
 // 一旦遇到 package.json 就把当前目录视为 workspace 包，不再扫描包内部。
@@ -146,7 +143,7 @@ const distPkg = {
   name: selfPkg.name,
   version: selfPkg.version,
   releasenoteEn: releaseNote,
-  releasenoteZh: releaseNoteZh,
+  releasenoteZh: releaseNote,
   description: selfPkg.description || '',
   ...(selfPkg.repository ? { repository: selfPkg.repository } : {}),
   ...(selfPkg.homepage ? { homepage: selfPkg.homepage } : {}),
@@ -245,13 +242,6 @@ if (fs.existsSync(readmeZhSrc)) {
   console.log(`readme zh: ${readmeZhSrc} -> ${readmeZhDst}`);
 }
 
-// 复制 ReleaseNote* 到 dist/
-for (const name of ['ReleaseNote.md', 'ReleaseNote.zh.md']) {
-  const src = path.join(rootDir, name);
-  if (fs.existsSync(src)) {
-    fs.copyFileSync(src, path.join(distDir, name));
-    console.log(`${name}: ${src} -> ${distDir}`);
-  }
-}
+fs.writeFileSync(path.join(distDir, 'ReleaseNote.md'), releaseNote + '\n');
 
 console.log('postbuild: done');

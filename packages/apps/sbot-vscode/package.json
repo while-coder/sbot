@@ -2,7 +2,7 @@
   "name": "sbot-vscode",
   "displayName": "sbot",
   "description": "Chat with sbot AI server inside VS Code",
-  "version": "0.0.4",
+  "version": "1.0.0",
   "publisher": "while",
   "icon": "media/icon.png",
   "repository": {
@@ -98,7 +98,7 @@
     "watch:webview": "vite build --watch",
     "dev": "concurrently \"pnpm run watch:ext\" \"pnpm run watch:webview\"",
     "install-ext": "node scripts/install.mjs",
-    "package": "pnpm run build && vsce package --no-dependencies --skip-license"
+    "package": "pnpm -w run build:admin && pnpm run build && node ../../../scripts/bundle-admin.js && vsce package --no-dependencies --skip-license"
   },
   "dependencies": {
     "@sbot/chat-ui": "workspace:*",

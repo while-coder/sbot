@@ -1,17 +1,11 @@
 name: Release Desktop
 
 on:
-  push:
-    tags: ['desktop-v*']
-  workflow_dispatch:
   workflow_call:
     inputs:
       tag:
         required: true
         type: string
-      include-linux:
-        type: boolean
-        default: false
     secrets:
       DESKTOP_UPDATER_PRIVATE_KEY:
         required: false
@@ -21,41 +15,13 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: release-desktop-${{ inputs.tag || github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  prepare-release:
-    if: ${{ !inputs.tag }}
-    runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.release.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v5
-
-      - id: release
-        uses: while-coder/workflows/.github/actions/resolve-release-info@main
-        with:
-          tag-prefix: desktop-v
-          package-json: packages/apps/desktop/package.json
-
-      - name: Recreate GitHub Release
-        uses: while-coder/workflows/.github/actions/recreate-github-release@main
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          tag: ${{ steps.release.outputs.tag }}
-          title: SBot Desktop v${{ steps.release.outputs.version }}
-          notes: ${{ steps.release.outputs.notes }}
-
   release-desktop:
-    needs: prepare-release
-    if: ${{ !cancelled() && (inputs.tag || needs.prepare-release.result == 'success') }}
     strategy:
       fail-fast: false
       # 各架构用原生 runner 构建，确保捆绑的 Node 和原生模块架构一致。
       matrix:
-        os: ${{ fromJSON((inputs.include-linux || vars.DESKTOP_UPDATER_PUBLIC_KEY != '') && '["windows-latest", "macos-15", "macos-15-intel", "ubuntu-22.04"]' || '["windows-latest", "macos-15", "macos-15-intel"]') }}
+        os: [windows-latest, macos-15, macos-15-intel, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     env:
       DESKTOP_UPDATER_PUBLIC_KEY: ${{ vars.DESKTOP_UPDATER_PUBLIC_KEY }}
@@ -115,7 +81,7 @@ jobs:
         if: env.DESKTOP_UPDATER_PUBLIC_KEY == ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.tag || needs.prepare-release.outputs.tag }}
+          TAG: ${{ inputs.tag }}
         shell: bash
         run: |
           shopt -s nullglob
@@ -135,7 +101,7 @@ jobs:
         if: env.DESKTOP_UPDATER_PUBLIC_KEY != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.tag || needs.prepare-release.outputs.tag }}
+          TAG: ${{ inputs.tag }}
         shell: bash
         run: |
           shopt -s nullglob
@@ -198,7 +164,7 @@ jobs:
           overwrite: true
 
   publish-updater:
-    needs: [prepare-release, release-desktop]
+    needs: release-desktop
     if: ${{ !cancelled() && needs.release-desktop.result == 'success' && vars.DESKTOP_UPDATER_PUBLIC_KEY != '' }}
     runs-on: ubuntu-latest
     concurrency:
@@ -213,7 +179,7 @@ jobs:
       - name: Publish desktop update manifest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.tag || needs.prepare-release.outputs.tag }}
+          TAG: ${{ inputs.tag }}
         shell: bash
         run: |
           version="$(jq -ser 'map(.version) | unique | select(length == 1) | .[0]' entries/*/*.json)"

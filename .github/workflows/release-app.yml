@@ -1,15 +1,15 @@
-name: Release App
+name: Release
 
 on:
   push:
-    tags: ['app-v*']
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-app-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -22,12 +22,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - run: node scripts/sync-versions.js --check
+
       - id: release
         uses: while-coder/workflows/.github/actions/resolve-release-info@main
         with:
-          tag-prefix: app-v
-          package-json: packages/apps/client/package.json
-          changelog: packages/apps/client/CHANGELOG.md
+          tag-prefix: v
+          package-json: package.json
+          changelog: CHANGELOG.md
 
   prepare-release:
     needs: check
@@ -38,7 +40,8 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           tag: ${{ needs.check.outputs.tag }}
-          title: app v${{ needs.check.outputs.version }}
+          target: ${{ github.sha }}
+          title: SBot v${{ needs.check.outputs.version }}
           notes: ${{ needs.check.outputs.notes }}
 
   release-desktop:
@@ -46,32 +49,10 @@ jobs:
     uses: ./.github/workflows/release-desktop.yml
     with:
       tag: ${{ needs.check.outputs.tag }}
-      include-linux: true
     secrets: inherit
 
-  release-android:
+  release-packages:
     needs: [check, prepare-release]
-    uses: while-coder/workflows/.github/workflows/tauri-android-release.yml@main
+    uses: ./.github/workflows/release-sbot.yml
     with:
-      project-path: packages/apps/client
-      cargo-lock-path: packages/apps/client/src-tauri/Cargo.lock
-      cargo-target-path: packages/apps/client/src-tauri/target
-      tag-name: ${{ needs.check.outputs.tag }}
-      version: ${{ needs.check.outputs.version }}
-      asset-prefix: sbot-client
-      build-command: pnpm android:build --apk --aab
-    secrets: inherit
-
-  release-ios:
-    needs: [check, prepare-release]
-    uses: while-coder/workflows/.github/workflows/tauri-ios-unsigned.yml@main
-    with:
-      project-path: packages/apps/client
-      cargo-lock-path: packages/apps/client/src-tauri/Cargo.lock
-      cargo-target-path: packages/apps/client/src-tauri/target
-      tag-name: ${{ needs.check.outputs.tag }}
-      version: ${{ needs.check.outputs.version }}
-      asset-prefix: sbot-client
-      init-command: pnpm ios:init
-      build-command: pnpm ios:build --target aarch64 --no-sign --ci
-    secrets: inherit
+      tag: ${{ needs.check.outputs.tag }}
