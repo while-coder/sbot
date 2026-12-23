@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, cpSync, readFileSync, writeFileSync, rmSync, chmodSync, readdirSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
@@ -124,17 +124,13 @@ async function fetchNodeSidecar() {
   const extractDir = join(cacheDir, 'extract');
   rmSync(extractDir, { recursive: true, force: true });
   mkdirSync(extractDir, { recursive: true });
-  // Windows 用 Expand-Archive（Git Bash 的 GNU tar 不认 zip），其余平台用 bsdtar；
-  // 用相对路径调用，避免 Windows bsdtar 把盘符 "C:" 当成远程主机
+  // Windows 用 Expand-Archive 解 zip。Unix 用绝对路径，避免 macOS 的临时目录符号链接影响路径解析。
   const r = process.platform === 'win32'
     ? spawnSync('powershell', [
         '-NoProfile', '-Command',
         `Expand-Archive -LiteralPath '${archive}' -DestinationPath '${extractDir}' -Force`,
       ], { stdio: 'inherit' })
-    : spawnSync('tar', ['-xf', basename(archive), '-C', relative(tmpdir(), extractDir)], {
-        cwd: tmpdir(),
-        stdio: 'inherit',
-      });
+    : spawnSync('tar', ['-xf', archive, '-C', extractDir], { stdio: 'inherit' });
   if (r.status !== 0) fail('解压 node 压缩包失败');
 
   const binary = join(extractDir, `node-v${nodeVersion}-${os}-${arch}`, process.platform === 'win32' ? nodeExe : `bin/${nodeExe}`);
