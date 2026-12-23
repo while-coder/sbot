@@ -63,13 +63,18 @@ async function main() {
   if (version === current) syncVersions(version, true);
   const tag = 'v' + version;
   const ref = 'refs/tags/' + tag;
-  if (git('tag', '--list', tag) || git('ls-remote', '--refs', 'origin', ref)) {
-    throw new Error(tag + ' 已存在，请使用新版本');
-  }
+  const localTag = git('tag', '--list', '--format=%(objectname)', tag);
+  const [remoteTag] = git('ls-remote', '--refs', 'origin', ref).split('\t');
   console.log(branch + ' → origin  v' + current + ' → ' + tag);
   console.log('Desktop / Server / VS Code');
   if (!releaseNotes(version)) console.warn('CHANGELOG.md 缺少 ## ' + version + '，将使用默认说明');
-  if (await ask('回车确认发版，Ctrl+C 取消...') !== '') throw new Error('已取消发版');
+  if (localTag || remoteTag) {
+    const locations = [localTag && '本地', remoteTag && 'origin'].filter(Boolean).join('、');
+    const answer = await ask(`${tag} 已存在（${locations}）。删除后重新打 tag 并推送？[y/N] `);
+    if (answer?.trim().toLowerCase() !== 'y') throw new Error('已取消发版');
+  } else if (await ask('回车确认发版，Ctrl+C 取消...') !== '') {
+    throw new Error('已取消发版');
+  }
   if (checkWorkspace() !== branch || git('rev-parse', 'HEAD') !== head) {
     throw new Error('确认期间分支或提交发生变化');
   }
@@ -77,8 +82,15 @@ async function main() {
     const files = syncVersions(version);
     git('commit', '-m', 'chore(release): ' + tag, '--', ...files);
   }
+  if (localTag) git('update-ref', '-d', ref, localTag);
   git('tag', '-a', tag, '-m', tag);
-  git('push', '--atomic', 'origin', 'refs/heads/' + branch, ref);
+  if (remoteTag) git('push', `--force-with-lease=${ref}:${remoteTag}`, 'origin', '--delete', ref);
+  try {
+    git('push', '--atomic', 'origin', 'refs/heads/' + branch, ref);
+  } catch (error) {
+    if (!remoteTag) throw error;
+    throw new Error(`已删除 origin 上的 ${tag}，新 tag 已在本地创建，但推送失败。修复问题后可重新运行 pnpm release ${version}。\n${error.message}`);
+  }
   console.log('已推送 ' + tag + '，GitHub Actions 将构建 Desktop、Server 和 VS Code');
 }
 
