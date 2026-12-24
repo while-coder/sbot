@@ -2,55 +2,13 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "admin:kill",
-      "type": "shell",
-      "command": "npx kill-port 1500",
-      "options": {
-        "cwd": "${workspaceFolder}"
-      },
-      "problemMatcher": []
-    },
-    {
-      "label": "admin:dev",
-      "type": "shell",
-      "isBackground": true,
-      "command": "pnpm",
-      "args": [
-        "--filter",
-        "@sbot/admin",
-        "run",
-        "debug",
-        "--",
-        "--port",
-        "1500",
-        "--strictPort"
-      ],
-      "options": {
-        "cwd": "${workspaceFolder}"
-      },
-      "problemMatcher": {
-        "owner": "vite",
-        "pattern": {
-          "regexp": ""
-        },
-        "background": {
-          "activeOnStart": true,
-          "beginsPattern": ".*",
-          "endsPattern": "(ready in|Local:).*"
-        }
-      }
-    },
-    {
       "label": "debug:sbot",
       "type": "shell",
       "command": "pnpm run debug:sbot",
       "options": {
         "cwd": "${workspaceFolder}"
       },
-      "group": {
-        "kind": "build",
-        "isDefault": true
-      },
+      "hide": true,
       "presentation": {
         "reveal": "always",
         "panel": "shared"
@@ -60,6 +18,7 @@
     {
       "label": "prepare:desktop",
       "type": "shell",
+      "hide": true,
       "command": "pnpm run prepare:desktop",
       "options": {
         "cwd": "${workspaceFolder}"
@@ -69,6 +28,7 @@
     {
       "label": "build:vscode-extension",
       "type": "shell",
+      "hide": true,
       "command": "pnpm run build:vscode",
       "options": {
         "cwd": "${workspaceFolder}"
@@ -78,16 +38,6 @@
         "panel": "shared"
       },
       "problemMatcher": []
-    },
-    {
-      "label": "launch:sbot",
-      "dependsOn": ["debug:sbot"],
-      "dependsOrder": "sequence"
-    },
-    {
-      "label": "launch:adminui",
-      "dependsOn": ["admin:kill", "admin:dev"],
-      "dependsOrder": "sequence"
     }
   ]
 }

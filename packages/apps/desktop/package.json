@@ -11,7 +11,7 @@
     "assemble": "node scripts/assemble.mjs"
   },
   "dependencies": {
-    "@qingfeng346/ui-kit": "link:../../../../ui-kit/ui-kit",
+    "@qingfeng346/ui-kit": "workspace:*",
     "@sbot/chat-ui": "workspace:*",
     "@tauri-apps/api": "^2.11.0",
     "@tauri-apps/plugin-log": "2.9.1",

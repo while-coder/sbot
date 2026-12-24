@@ -4,9 +4,15 @@
     {
       "type": "node",
       "request": "launch",
-      "name": "Launch sbot",
+      "name": "Server",
       "program": "${workspaceFolder}/packages/backend/sbot/debug/index.js",
-      "preLaunchTask": "launch:sbot",
+      "preLaunchTask": "debug:sbot",
+      "outputCapture": "std",
+      "serverReadyAction": {
+        "pattern": "HTTP server started, admin UI available at: (http://127\\.0\\.0\\.1:\\d+)",
+        "uriFormat": "%s/webui/",
+        "action": "openExternally"
+      },
       "sourceMaps": true,
       "outFiles": [
         "${workspaceFolder}/packages/backend/sbot/debug/**/*.js",
@@ -24,7 +30,7 @@
       "skipFiles": ["<node_internals>/**"]
     },
     {
-      "name": "Launch sbot Extension",
+      "name": "Sbot Vscode",
       "type": "extensionHost",
       "request": "launch",
       "args": [
@@ -39,14 +45,7 @@
     {
       "type": "node-terminal",
       "request": "launch",
-      "name": "Launch app",
-      "command": "pnpm dev",
-      "cwd": "${workspaceFolder}/packages/apps/client"
-    },
-    {
-      "type": "node-terminal",
-      "request": "launch",
-      "name": "Launch SBot Desktop Windows",
+      "name": "Windows Desktop",
       "preLaunchTask": "prepare:desktop",
       "command": "echo \"This launch configuration requires Windows.\"",
       "windows": {
@@ -57,25 +56,13 @@
     {
       "type": "node-terminal",
       "request": "launch",
-      "name": "Launch SBot Desktop macOS",
+      "name": "Mac Desktop",
       "preLaunchTask": "prepare:desktop",
       "command": "echo \"This launch configuration requires macOS.\"",
       "osx": {
         "command": "pnpm dev"
       },
       "cwd": "${workspaceFolder}/packages/apps/desktop"
-    },
-    {
-      "name": "Launch AdminUI",
-      "type": "pwa-chrome",
-      "request": "launch",
-      "url": "http://localhost:1500/webui/",
-      "webRoot": "${workspaceFolder}/packages/apps/admin",
-      "sourceMapPathOverrides": {
-        "webpack:///./*": "${webRoot}/*",
-        "/@fs/*": "/*"
-      },
-      "preLaunchTask": "launch:adminui"
     }
   ]
 }

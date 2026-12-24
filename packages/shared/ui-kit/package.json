@@ -1,0 +1,25 @@
+{
+  "name": "@qingfeng346/ui-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./style.css": "./src/styles/index.css",
+    "./tokens.css": "./src/styles/tokens.css",
+    "./shared.css": "./src/styles/shared.css",
+    "./components/*": "./src/components/*",
+    "./composables/*": "./src/composables/*"
+  },
+  "scripts": {
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.16"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "vue": "catalog:",
+    "vue-tsc": "^3.3.5"
+  }
+}

@@ -5,6 +5,7 @@ import vue from '@vitejs/plugin-vue';
 export default defineConfig({
   plugins: [vue()],
   root: 'webview',
+  base: './',
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./webview', import.meta.url)),

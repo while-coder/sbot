@@ -86,8 +86,8 @@ importers:
   packages/apps/admin:
     dependencies:
       '@qingfeng346/ui-kit':
-        specifier: link:../../../../ui-kit/ui-kit
-        version: link:../../../../ui-kit/ui-kit
+        specifier: workspace:*
+        version: link:../../shared/ui-kit
       '@sbot/chat-ui':
         specifier: workspace:*
         version: link:../../shared/chat-ui
@@ -141,8 +141,8 @@ importers:
   packages/apps/client:
     dependencies:
       '@qingfeng346/ui-kit':
-        specifier: link:../../../../ui-kit/ui-kit
-        version: link:../../../../ui-kit/ui-kit
+        specifier: workspace:*
+        version: link:../../shared/ui-kit
       '@sbot/chat-ui':
         specifier: workspace:*
         version: link:../../shared/chat-ui
@@ -169,8 +169,8 @@ importers:
   packages/apps/desktop:
     dependencies:
       '@qingfeng346/ui-kit':
-        specifier: link:../../../../ui-kit/ui-kit
-        version: link:../../../../ui-kit/ui-kit
+        specifier: workspace:*
+        version: link:../../shared/ui-kit
       '@sbot/chat-ui':
         specifier: workspace:*
         version: link:../../shared/chat-ui
@@ -209,8 +209,8 @@ importers:
   packages/apps/sbot-vscode:
     dependencies:
       '@qingfeng346/ui-kit':
-        specifier: link:../../../../ui-kit/ui-kit
-        version: link:../../../../ui-kit/ui-kit
+        specifier: workspace:*
+        version: link:../../shared/ui-kit
       '@sbot/chat-ui':
         specifier: workspace:*
         version: link:../../shared/chat-ui
@@ -1003,8 +1003,8 @@ importers:
         specifier: ^6.43.1
         version: 6.43.1
       '@qingfeng346/ui-kit':
-        specifier: link:../../../../ui-kit/ui-kit
-        version: link:../../../../ui-kit/ui-kit
+        specifier: workspace:*
+        version: link:../ui-kit
       '@tiptap/extension-placeholder':
         specifier: 'catalog:'
         version: 3.26.1(@tiptap/extensions@3.26.1(@tiptap/core@3.26.1(@tiptap/pm@3.26.1))(@tiptap/pm@3.26.1))
@@ -1063,6 +1063,18 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
+
+  packages/shared/ui-kit:
+    devDependencies:
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vue:
+        specifier: 'catalog:'
+        version: 3.5.38(typescript@6.0.3)
+      vue-tsc:
+        specifier: ^3.3.5
+        version: 3.3.5(typescript@6.0.3)
 
 packages:
 

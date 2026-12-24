@@ -103,7 +103,7 @@
   "dependencies": {
     "@sbot/chat-ui": "workspace:*",
     "axios": "catalog:",
-    "@qingfeng346/ui-kit": "link:../../../../ui-kit/ui-kit",
+    "@qingfeng346/ui-kit": "workspace:*",
     "@sbot/shared": "workspace:*",
     "ws": "catalog:"
   },

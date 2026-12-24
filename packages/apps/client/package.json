@@ -16,7 +16,7 @@
   "dependencies": {
     "@sbot/chat-ui": "workspace:*",
     "@tauri-apps/api": "^2.11.0",
-    "@qingfeng346/ui-kit": "link:../../../../ui-kit/ui-kit"
+    "@qingfeng346/ui-kit": "workspace:*"
   },
   "devDependencies": {
     "@tauri-apps/cli": "catalog:",

@@ -22,20 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Check out UI Kit
-        uses: actions/checkout@v5
-        with:
-          repository: while-coder/ui-kit
-          ref: 80644cc761c169aad0d09fdb9876c832caa1cdaf
-          path: .release-ui-kit
-          persist-credentials: false
-
-      - name: Place UI Kit at the workspace link path
-        shell: bash
-        run: mv .release-ui-kit ../ui-kit
-
       - uses: while-coder/workflows/.github/actions/setup-pnpm@main
-      - run: pnpm --dir ../ui-kit/ui-kit install --frozen-lockfile
       - run: pnpm install --frozen-lockfile
 
       - name: Package Server

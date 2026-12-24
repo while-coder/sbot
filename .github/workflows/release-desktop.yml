@@ -28,18 +28,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Check out UI Kit
-        uses: actions/checkout@v5
-        with:
-          repository: while-coder/ui-kit
-          ref: 80644cc761c169aad0d09fdb9876c832caa1cdaf
-          path: .release-ui-kit
-          persist-credentials: false
-
-      - name: Place UI Kit at the workspace link path
-        shell: bash
-        run: mv .release-ui-kit ../ui-kit
-
       # Node 主版本须与 packages/apps/desktop/scripts/versions.json 一致。
       - uses: while-coder/workflows/.github/actions/setup-pnpm@main
 
@@ -55,7 +43,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev
 
-      - run: pnpm --dir ../ui-kit/ui-kit install --frozen-lockfile
       - run: pnpm install --frozen-lockfile
 
       - name: Build desktop bundles

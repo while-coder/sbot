@@ -29,7 +29,7 @@
     "@tiptap/vue-3": "catalog:",
     "dompurify": "^3.4.10",
     "marked": "catalog:",
-    "@qingfeng346/ui-kit": "link:../../../../ui-kit/ui-kit",
+    "@qingfeng346/ui-kit": "workspace:*",
     "vue-codemirror": "^6.1.1",
     "vue-i18n": "^11.4.5"
   },
