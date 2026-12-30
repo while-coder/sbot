@@ -162,7 +162,8 @@ export class AgentRunner {
                 const { turn, whitelist, timeoutMs } = localTools;
                 const attachmentDir = config.getSaverThreadDir(saverId, threadId);
                 const files = createChannelFiles(workPath, attachmentDir, saverHandle.saver);
-                const channel = createChannelTool(channelManager, turn.connection, files, createFeishuDirectory(turn.account));
+                const messaging = channelManager.createMessaging(createFeishuDirectory(turn.account));
+                const channel = createChannelTool(messaging, turn.connection, files);
                 const feishu = turn.account && createFeishuTools(
                     turn.account, workPath, attachmentDir, saverHandle.saver, turn.connection,
                 );

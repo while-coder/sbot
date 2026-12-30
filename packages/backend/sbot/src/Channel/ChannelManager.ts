@@ -1,3 +1,4 @@
+import type { ChannelDirectory, ChannelSearchResult } from 'channel.base';
 import { ChannelPlugin, ChannelPluginContext, IChannelService, ChannelSessionInfo, ChannelCapability } from "channel.base";
 import { ChannelUserRow, database, type ChannelSessionRow } from "../Core/Database";
 import { TimeUtils, formatError } from "scorpio.ai";
@@ -201,40 +202,28 @@ export class ChannelManager {
         this.services.set(channelId, service);
     }
 
-    async listChannelTargets(filter: { channelId?: string; id?: number }) {
-        return database.findAll<Pick<ChannelSessionRow, 'id' | 'channelId' | 'sessionId' | 'sessionName' | 'autoSessionName'>>(database.channelSession, {
-            where: filter, attributes: ['id', 'channelId', 'sessionId', 'sessionName', 'autoSessionName'],
-            order: [['id', 'DESC']],
-        });
+    /** Keep personal authorization and discovered remote IDs scoped to one caller. */
+    createMessaging(personal?: PersonalDirectory, data = channelDataService) {
+        return createChannelMessaging(this, data, personal);
     }
 
-    async sendTextToSession(dbSessionId: number, text: string): Promise<SendResult> {
-        try {
-            const row = await database.findOne<ChannelSessionRow>(database.channelSession, { where: { id: dbSessionId } });
-            if (!row) return { ok: false, error: `session not found: dbSessionId=${dbSessionId}` };
-            const service = this.services.get(row.channelId);
-            if (!service?.sendTextToSession) return { ok: false, error: `channel ${row.channelId} does not support sendTextToSession` };
-            await service.sendTextToSession(row.sessionId, text);
-            return { ok: true };
-        } catch (e: any) {
-            const error = formatError(e);
-            logger.warn(`sendTextToSession(${dbSessionId}) failed: ${formatError(e, true)}`);
-            return { ok: false, error };
-        }
+    sendTextToSession(dbSessionId: number, text: string): Promise<SendResult> {
+        return this.sendToSession(dbSessionId, { text });
     }
 
-    async sendFileToSession(dbSessionId: number, file: string | Buffer, fileName?: string): Promise<SendResult> {
+    sendFileToSession(dbSessionId: number, file: string | Buffer, fileName?: string): Promise<SendResult> {
+        return this.sendToSession(dbSessionId, { file: { buffer: file, originalname: fileName } });
+    }
+
+    private async sendToSession(dbSessionId: number, message: SessionMessage): Promise<SendResult> {
         try {
-            const row = await database.findOne<ChannelSessionRow>(database.channelSession, { where: { id: dbSessionId } });
+            const row = await channelDataService.getSession(dbSessionId);
             if (!row) return { ok: false, error: `session not found: dbSessionId=${dbSessionId}` };
-            const service = this.services.get(row.channelId);
-            if (!service?.sendFileToSession) return { ok: false, error: `channel ${row.channelId} does not support sendFileToSession` };
-            await service.sendFileToSession(row.sessionId, file, fileName);
+            await deliver(this.getService(row.channelId), row.channelId, row.sessionId, message);
             return { ok: true };
         } catch (e: any) {
-            const error = formatError(e);
-            logger.warn(`sendFileToSession(${dbSessionId}) failed: ${formatError(e, true)}`);
-            return { ok: false, error };
+            logger.warn(`sendToSession(${dbSessionId}) failed: ${formatError(e, true)}`);
+            return { ok: false, error: formatError(e) };
         }
     }
 
@@ -287,6 +276,164 @@ export class ChannelManager {
         const plugin = this.pluginLoader.loadPlugin(moduleOrPath);
         return plugin && plugin.kind === "channel" ? plugin : undefined;
     }
+}
+
+type SessionTarget = Awaited<ReturnType<typeof channelDataService.listSessionTargets>>[number];
+
+export interface ChannelSearch {
+    channelId?: string;
+    query?: string;
+    localOnly?: boolean;
+    offset?: number;
+}
+
+export interface ChannelRecipient {
+    sessionId?: number;
+    channelId?: string;
+    remoteId?: string;
+    sender?: 'channel' | 'user';
+}
+
+type SessionMessage = { text: string } | { file: { buffer: string | Buffer; originalname?: string } };
+
+async function deliver(service: IChannelService | undefined, channelId: string, remoteId: string, message: SessionMessage) {
+    if ('file' in message) {
+        if (!service?.sendFileToSession) throw new Error(`channel ${channelId} does not support sendFileToSession`);
+        await service.sendFileToSession(remoteId, message.file.buffer, message.file.originalname);
+    } else {
+        if (!service?.sendTextToSession) throw new Error(`channel ${channelId} does not support sendTextToSession`);
+        await service.sendTextToSession(remoteId, message.text);
+    }
+}
+
+type ChannelMessage = { text: string } | { file: { buffer: Buffer; originalname: string } };
+
+export interface PersonalDirectory extends ChannelDirectory {
+    label: string;
+    matches(channel: ReturnType<ChannelManager['getChannel']>): boolean;
+    accepts(remoteId: string): boolean;
+    sendText?(id: string, text: string, signal: AbortSignal): Promise<unknown>;
+    sendFile?(id: string, file: { buffer: Buffer; originalname: string }, signal: AbortSignal): Promise<unknown>;
+}
+
+function createChannelMessaging(channels: ChannelManager, data: typeof channelDataService, personal?: PersonalDirectory) {
+    const key = (channelId: string, remoteId: string) => JSON.stringify([channelId, remoteId]);
+    const names = new Map<string, string>();
+    // Only a channel's own lookup can establish a new destination for its bot.
+    const discovered = new Map<string, ChannelDirectory>();
+
+    function personalAccount(channelId: string) {
+        return personal?.matches(channels.getChannel(channelId)) ? personal : undefined;
+    }
+
+    function describe(channelId: string, remoteId: string, row?: SessionTarget) {
+        const channel = channels.getChannel(channelId);
+        const user = personalAccount(channelId);
+        const id = key(channelId, remoteId);
+        const current = channels.getService(channelId);
+        const service = row || discovered.get(id) === current ? current : undefined;
+        return {
+            sessionId: row?.id, remoteId,
+            name: row?.sessionName || row?.autoSessionName || names.get(id) || remoteId,
+            channelId, channel: channel?.name, platform: channel?.type,
+            senders: [
+                ...(service?.sendTextToSession ? ['channel'] : []),
+                ...(user?.sendText && user.accepts(remoteId) ? ['user'] : []),
+            ],
+            fileSenders: [
+                ...(service?.sendFileToSession ? ['channel'] : []),
+                ...(user?.sendFile && user.accepts(remoteId) ? ['user'] : []),
+            ],
+        };
+    }
+
+    async function search(input: ChannelSearch, signal = new AbortController().signal) {
+        signal.throwIfAborted();
+        const rows = await data.listSessionTargets(input.channelId);
+        const keyword = input.query?.trim();
+        const query = keyword?.toLowerCase();
+        const saved = new Map(rows.map(row => [key(row.channelId, row.sessionId), row]));
+        const matches = new Map<string, { channelId: string; remoteId: string }>();
+        for (const row of rows) {
+            const channel = channels.getChannel(row.channelId);
+            if (query && ![row.id, row.sessionId, row.sessionName, row.autoSessionName, row.channelId, channel?.name, channel?.type]
+                .some(value => String(value ?? '').toLowerCase().includes(query))) continue;
+            matches.set(key(row.channelId, row.sessionId), { channelId: row.channelId, remoteId: row.sessionId });
+        }
+        const warnings: string[] = [];
+        if (keyword && !input.localOnly) {
+            const ids = input.channelId ? [input.channelId] : channels.getChannelIds();
+            const lookups = new Map<ChannelDirectory, Promise<ChannelSearchResult[]>>();
+            async function lookup(directory: ChannelDirectory, channelId: string, query: string) {
+                try {
+                    return await directory.searchSessions?.(query, signal, message => warnings.push(message)) ?? [];
+                } catch {
+                    warnings.push(`Remote search failed for channel ${channelId}`);
+                    return [];
+                }
+            }
+            const sources = [];
+            for (const channelId of ids) {
+                for (const directory of [channels.getService(channelId), personalAccount(channelId)]) {
+                    if (!directory?.searchSessions) continue;
+                    const pending = lookups.get(directory) ?? lookup(directory, channelId, keyword);
+                    lookups.set(directory, pending);
+                    sources.push({ channelId, directory, pending });
+                }
+            }
+            // Lookups run concurrently. Merge in channel order so offsets stay stable.
+            for (const { channelId, directory, pending } of sources) {
+                const results = await pending;
+                signal.throwIfAborted();
+                for (const { remoteId, name } of results) {
+                    const id = key(channelId, remoteId);
+                    if (directory !== personal) discovered.set(id, directory);
+                    if (name) names.set(id, name);
+                    matches.set(id, { channelId, remoteId });
+                }
+            }
+        }
+        const offset = input.offset ?? 0;
+        const items = [...matches.entries()].slice(offset, offset + 50)
+            .map(([id, item]) => describe(item.channelId, item.remoteId, saved.get(id)));
+        const nextOffset = offset + items.length < matches.size ? offset + items.length : undefined;
+        return { items, nextOffset, warnings: warnings.length ? warnings : undefined };
+    }
+
+    async function resolve(input: ChannelRecipient, isFile: boolean) {
+        const row = input.sessionId == null ? null : await data.getSession(input.sessionId);
+        if (input.sessionId != null && (!row || (input.channelId && input.channelId !== row.channelId)
+            || (input.remoteId && input.remoteId !== row.sessionId))) throw new Error('Channel session not found');
+        const channelId = row?.channelId ?? input.channelId;
+        const remoteId = row?.sessionId ?? input.remoteId;
+        if (!channelId || !remoteId || (!row && !discovered.has(key(channelId, remoteId)) && !personalAccount(channelId)?.accepts(remoteId))) {
+            throw new Error('Use a saved sessionId or an authorized channelId and remoteId');
+        }
+        const target = describe(channelId, remoteId, row ?? undefined);
+        const sender = input.sender ?? 'channel';
+        if (!(isFile ? target.fileSenders : target.senders).includes(sender)) throw new Error('Sender unavailable for this conversation');
+        const senderLabel = sender === 'user' ? personal!.label : target.channel || target.channelId;
+        return { target, sender, remoteId, senderLabel };
+    }
+
+    async function send(input: ChannelRecipient, message: ChannelMessage, signal = new AbortController().signal) {
+        signal.throwIfAborted();
+        const { target, sender, remoteId } = await resolve(input, 'file' in message);
+        signal.throwIfAborted();
+        if (sender === 'user') {
+            if ('file' in message) await personal!.sendFile!(remoteId, message.file, signal);
+            else await personal!.sendText!(remoteId, message.text, signal);
+        } else {
+            const service = channels.getService(target.channelId);
+            if (target.sessionId == null && service !== discovered.get(key(target.channelId, remoteId))) {
+                throw new Error('Channel changed. Search again before sending.');
+            }
+            await deliver(service, target.channelId, remoteId, message);
+        }
+        return { channelId: target.channelId, sessionId: target.sessionId, remoteId, sender, submitted: true };
+    }
+
+    return { search, resolve, send };
 }
 
 export const channelManager = new ChannelManager();

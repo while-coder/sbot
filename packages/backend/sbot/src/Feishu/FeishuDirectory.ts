@@ -1,4 +1,4 @@
-import type { PersonalDirectory } from '../Channel/ChannelTool';
+import type { PersonalDirectory } from '../Channel/ChannelManager';
 import type { FeishuChatAccount } from './FeishuUserService';
 import { FeishuError, type Identity } from './FeishuUserService';
 

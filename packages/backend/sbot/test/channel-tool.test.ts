@@ -1,3 +1,4 @@
+import { ChannelManager } from '../src/Channel/ChannelManager';
 import type { IChannelService } from 'channel.base';
 import { createFeishuDirectory } from '../src/Feishu/FeishuDirectory';
 import { strict as assert } from 'node:assert';
@@ -11,21 +12,14 @@ function fixture(personal = false) {
         { id: 8, channelId: 'b', sessionId: 'remote', sessionName: '', autoSessionName: 'Ops' },
     ];
     const sent: unknown[] = [];
-    const channels = {
-        getChannelIds: () => ['a', 'b'],
-        listChannelTargets: async ({ id, channelId }: { id?: number; channelId?: string }) =>
-            rows.filter(row => (!id || row.id === id) && (!channelId || row.channelId === channelId)),
-        getChannel: (id: string) => ({ name: id, type: id === 'a' ? 'lark' : 'slack', config: { appId: 'cli_demo' } }),
-        getService: (_id: string): Pick<IChannelService, 'sendTextToSession' | 'sendFileToSession' | 'searchSessions'> => ({ async sendTextToSession() {}, async sendFileToSession() {} }),
-        sendFileToSession: async (id: number, buffer: Buffer, name: string) => {
-            sent.push({ id, size: buffer.length, name });
-            return { ok: true };
-        },
-        sendTextToSession: async (id: number, text: string) => {
-            sent.push({ id, text });
-            return { ok: true };
-        },
+    const channels = new ChannelManager();
+    channels.getChannelIds = () => ['a', 'b'];
+    channels.getChannel = id => ({ name: id, type: id === 'a' ? 'lark' : 'slack', config: { appId: 'cli_demo' } } as never);
+    const service = {
+        async sendTextToSession(id: string, text: string) { sent.push({ id, text }); },
+        async sendFileToSession(id: string, buffer: Buffer, name: string) { sent.push({ id, size: buffer.length, name }); },
     };
+    channels.getService = () => service as IChannelService;
     const account = {
         account: { name: 'Tester' }, enabled: { user: ['text', 'file'] }, senders: { app: 'cli_demo', user: 'ou_me' },
         searchChats: async () => ({ chats: [
@@ -35,9 +29,15 @@ function fixture(personal = false) {
         send: async (sender: string, recipient: unknown, message: unknown) => sent.push({ sender, recipient, message }),
     };
     const controller = new AbortController();
-    const api = createChannelTool(channels as never, controller.signal, createChannelFiles('.', '.', {} as never), personal ? createFeishuDirectory(account as never) : undefined);
+    const data = {
+        listSessionTargets: async (channelId?: string) => rows.filter(row => !channelId || row.channelId === channelId),
+        getSession: async (id: number) => rows.find(row => row.id === id) ?? null,
+    };
+    const directory = personal ? createFeishuDirectory(account as never) : undefined;
+    const messaging = channels.createMessaging(directory, data as never);
+    const api = createChannelTool(messaging, controller.signal, createChannelFiles('.', '.', {} as never));
     const search = async (query = '') => JSON.parse((await api.tool.invoke({ action: 'search', query })).content[0].text).items;
-    return { ...api, search, sent, account, controller, rows, channels };
+    return { ...api, messaging, search, sent, account, controller, rows, channels };
 }
 
 test('channel searches all saved sessions without a Feishu login and routes by database ID', async () => {
@@ -52,7 +52,7 @@ test('channel searches all saved sessions without a Feishu login and routes by d
     assert.equal(preview?.args.text, 'done');
     assert.deepEqual(sent, []);
     await tool.invoke(args);
-    assert.deepEqual(sent, [{ id: 8, text: 'done' }]);
+    assert.deepEqual(sent, [{ id: 'remote', text: 'done' }]);
 });
 
 test('personal messaging is scoped to the authorized domestic Feishu app', async () => {
@@ -131,7 +131,7 @@ test('optional service search merges by channel and native ID, then sends via th
         async sendFileToSession(id: string, _data: Buffer, name: string) { sent.push({ id, name }); },
     };
     const original = channels.getService;
-    channels.getService = (id: string) => id === 'b' ? service : original(id);
+    channels.getService = (id: string) => id === 'b' ? service as IChannelService : original(id);
     const items = await search('project');
     assert.deepEqual(items.map((item: any) => [item.channelId, item.sessionId, item.name]), [
         ['a', 7, 'Project'], ['b', undefined, 'Another platform'], ['b', 8, 'Ops'],
@@ -150,7 +150,7 @@ test('one failing service leaves other remote and local matches available', asyn
     const { channels, tool } = fixture();
     const original = channels.getService;
     channels.getService = (id: string) => ({
-        ...original(id),
+        ...original(id)!,
         async searchSessions() {
             if (id === 'a') throw new Error('offline');
             return [{ remoteId: 'new', name: 'Project' }];
@@ -159,4 +159,15 @@ test('one failing service leaves other remote and local matches available', asyn
     const result = JSON.parse((await tool.invoke({ action: 'search', query: 'project' })).content[0].text);
     assert.deepEqual(result.items.map((item: any) => item.remoteId), ['oc_group', 'new']);
     assert.deepEqual(result.warnings, ['Remote search failed for channel a']);
+});
+
+test('notifications can search and send directly with isolated discovery per caller', async () => {
+    const { messaging, channels, sent } = fixture();
+    const service = channels.getService('a')!;
+    service.searchSessions = async () => [{ remoteId: 'team', name: 'Team' }];
+    const { items } = await messaging.search({ channelId: 'a', query: 'Team' });
+    const recipient = { channelId: items[0].channelId, remoteId: items[0].remoteId };
+    await messaging.send(recipient, { text: 'Build finished' });
+    await assert.rejects(channels.createMessaging().send(recipient, { text: 'Other caller' }), /authorized/);
+    assert.deepEqual(sent, [{ id: 'team', text: 'Build finished' }]);
 });

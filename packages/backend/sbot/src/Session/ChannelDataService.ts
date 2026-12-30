@@ -113,6 +113,13 @@ export class ChannelDataService {
         return row;
     }
 
+    async listSessionTargets(channelId?: string) {
+        return database.findAll<Pick<ChannelSessionRow, 'id' | 'channelId' | 'sessionId' | 'sessionName' | 'autoSessionName'>>(database.channelSession, {
+            where: channelId ? { channelId } : undefined, attributes: ['id', 'channelId', 'sessionId', 'sessionName', 'autoSessionName'],
+            order: [['id', 'DESC']],
+        });
+    }
+
     async getProfile(id: number): Promise<SessionProfileRow | null> {
         if (id <= 0) return null;
         return database.findByPk<SessionProfileRow>(database.sessionProfile, id);
