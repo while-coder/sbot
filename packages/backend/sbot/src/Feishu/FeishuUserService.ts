@@ -4,7 +4,7 @@ import { FeishuConfigStore } from './FeishuConfigStore';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export const feishuPath = '/api/feishu';
-export const feishuFileLimit = 30 * 1024 * 1024;
+export { channelFileLimit as feishuFileLimit } from '../Channel/ChannelFiles';
 
 const apiOrigin = 'https://open.feishu.cn';
 const accountsOrigin = 'https://accounts.feishu.cn';

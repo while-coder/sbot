@@ -19,8 +19,8 @@ import { LoggerService } from "../Core/LoggerService";
 import { getAskInfo, loadPendingAsk, type AskSubmission, type PendingAsk } from "../Processing/PendingAsk";
 import type { FeishuChatAccount } from "../Feishu/FeishuUserService";
 
-export interface FeishuWebTurn {
-    account: FeishuChatAccount;
+export interface LocalWebTurn {
+    account?: FeishuChatAccount;
     connection: AbortSignal;
     approve(session: SessionService, call: ChatToolCall, timeoutMs: number, signal?: AbortSignal): Promise<ToolApproval>;
 }
@@ -37,14 +37,14 @@ export interface ChannelRouteArgs extends ChannelMessageArgs {
     onSteeringRejected?: (message: string) => void;
     askSubmission?: AskSubmission;
     receivedAt?: number;
-    feishu?: FeishuWebTurn;
+    localTools?: LocalWebTurn;
 }
 
 type AcceptSteering = (query: MessageContent, onRejected: () => void) => boolean;
 
 interface SessionSteering {
     dbSessionId: number;
-    feishuConnection?: AbortSignal;
+    localConnection?: AbortSignal;
     accept?: AcceptSteering;
     waitingForAsk?: boolean;
     startup: { query: MessageContent; args: ChannelRouteArgs; onRejected: () => void }[];
@@ -76,7 +76,7 @@ class SbotSession extends SessionService {
 
     protected async onProcessStart(query: MessageContent, args: ChannelRouteArgs, messageType: MessageType): Promise<string | void> {
         if (messageType === MessageType.AI && args.channelId === WEB_CHANNEL_ID) {
-            this.activeSteering = { dbSessionId: args.dbSessionId, feishuConnection: args.feishu?.connection, startup: [] };
+            this.activeSteering = { dbSessionId: args.dbSessionId, localConnection: args.localTools?.connection, startup: [] };
         }
         await this.getChannel(args).onProcessStart(query, args, messageType);
         const channelName = config.getChannel(args.channelId)?.name;
@@ -111,7 +111,7 @@ class SbotSession extends SessionService {
         const onRejected = () => args.onSteeringRejected?.('该消息未发送。当前运行无法接收引导，请在运行结束后重发。');
         const active = this.activeSteering;
         if (active?.dbSessionId !== args.dbSessionId ||
-            (active.feishuConnection && active.feishuConnection !== args.feishu?.connection) ||
+            (active.localConnection && active.localConnection !== args.localTools?.connection) ||
             (typeof query === 'string' && query.startsWith('/'))) {
             onRejected();
         } else if (active.waitingForAsk) {
@@ -295,7 +295,7 @@ export class SbotSessionManager extends SessionManager {
         // 消息合并：mergeWindow > 0 时，缓存消息并 debounce
         const channel = args.channelId ? config.getChannel(args.channelId) : undefined;
         const mergeWindow = args.channelId === WEB_CHANNEL_ID ? undefined : channel?.mergeWindow;
-        if (!args.feishu && mergeWindow && mergeWindow > 0) {
+        if (!args.localTools && mergeWindow && mergeWindow > 0) {
             const existing = this.mergeBuffers.get(threadId);
             if (existing) {
                 clearTimeout(existing.timer);
@@ -404,11 +404,11 @@ export class SbotSessionManager extends SessionManager {
         return this.triggerAction(dbSessionId, args);
     }
 
-    onTriggerWebAction(dbSessionId: number, type: string, msg: Record<string, any>, feishu?: FeishuWebTurn): Promise<void> {
-        return this.triggerAction(dbSessionId, [type, msg], feishu);
+    onTriggerWebAction(dbSessionId: number, type: string, msg: Record<string, any>, localTools?: LocalWebTurn): Promise<void> {
+        return this.triggerAction(dbSessionId, [type, msg], localTools);
     }
 
-    private async triggerAction(dbSessionId: number, args: any[], feishu?: FeishuWebTurn): Promise<void> {
+    private async triggerAction(dbSessionId: number, args: any[], localTools?: LocalWebTurn): Promise<void> {
         const row = await channelDataService.getSession(dbSessionId, true);
         if (!row) return;
         const threadId = String(row.profileId);
@@ -425,7 +425,7 @@ export class SbotSessionManager extends SessionManager {
         const handler = session?.actionHandler(route) ?? this.createChannel(route.channelType, new SbotSession(threadId, this), route.channelId);
         handler.onAskAnswer = async (id, answers) => {
             if (typeof id !== 'string' || !answers || typeof answers !== 'object' || Array.isArray(answers)) return;
-            await this.enqueueAsk({ ...route, feishu }, { id, answers, receivedAt: Date.now() });
+            await this.enqueueAsk({ ...route, localTools }, { id, answers, receivedAt: Date.now() });
         };
         await handler.onTriggerAction(...args);
     }

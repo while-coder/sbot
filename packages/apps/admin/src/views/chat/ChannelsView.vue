@@ -8,6 +8,7 @@ import { settingsManager } from '@/managers/settingsManager'
 import { modelManager } from '@/managers/modelManager'
 import { saverManager } from '@/managers/saverManager'
 import { SButton, SModal, SInput, STextarea, SSelect, SFormItem, SFormSection, SCollapse, SCollapseItem, SPageToolbar, SPageContent, SEntityList, STab, STabs, toast, confirm } from '@qingfeng346/ui-kit'
+import FeishuAccount from './FeishuAccount.vue'
 import QRCode from 'qrcode'
 import { ApprovalTimeoutValue, IntentFilterMode, WEB_CHANNEL_ID, WEB_CHANNEL_TYPE, type ChannelConfig } from '@/shared/types'
 import { isConfigFieldVisible, type ShowWhen } from '@/utils/configField'
@@ -906,6 +907,12 @@ async function refresh() {
               </SFormItem>
             </template>
           </SFormSection>
+
+          <FeishuAccount
+            v-if="showModal && form.type === 'lark' && (form.config.domain || 'feishu') === 'feishu'"
+            :app-id="form.config.appId || ''"
+            :app-secret="form.config.appSecret || ''"
+          />
 
           <SessionDataConfigEditor
             v-model="channelDataConfig"

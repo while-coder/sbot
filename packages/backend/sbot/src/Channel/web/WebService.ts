@@ -7,7 +7,7 @@ import { appendIncomingAttachments, isEmptyContent, MessageRole, MessageKind, To
 import { IChannelService, ChannelSessionHandler, SessionService } from "channel.base";
 import { WsCommandType, WebChatEventType, WEB_CHANNEL_ID, WEB_CHANNEL_TYPE, ApprovalTimeoutValue } from '@sbot/shared';
 import { database, type ChannelSessionRow } from "../../Core/Database";
-import { sessionManager, type FeishuWebTurn } from "../../Session/SessionManager";
+import { sessionManager, type LocalWebTurn } from "../../Session/SessionManager";
 import { SaverPool } from "../../Agent/SaverPool";
 import { LoggerService } from "../../Core/LoggerService";
 import { WebSocketSessionHandler } from "./WebSocketSessionHandler";
@@ -22,7 +22,7 @@ const logger = LoggerService.getLogger("WebService.ts");
  */
 export class WebService implements IChannelService {
     private readonly wsClients = new Set<WebSocket>();
-    private readonly feishuApprovals = new Map<string, {
+    private readonly localApprovals = new Map<string, {
         socket: WebSocket;
         active: boolean;
         resolve: (value: ToolApproval) => boolean;
@@ -58,7 +58,7 @@ export class WebService implements IChannelService {
         });
         wss.on('connection', (ws, req: http.IncomingMessage) => {
             const connection = new AbortController();
-            const allowFeishu = canAccessLocalFeishu(req);
+            const allowLocalTools = canAccessLocalFeishu(req);
             this.wsClients.add(ws);
             const peer = `${req?.socket?.remoteAddress}:${req?.socket?.remotePort}`;
             logger.info(`ws connected: peer=${peer} clients=${this.wsClients.size}`);
@@ -73,14 +73,13 @@ export class WebService implements IChannelService {
                     const raw = data.toString();
                     const msg = JSON.parse(raw) as { type?: string;[key: string]: any };
                     const { session, profileId, channelSessionId } = await this.resolveIncomingSession(msg);
-                    const bindFeishu = (): FeishuWebTurn | undefined => {
-                        if (!allowFeishu || connection.signal.aborted) return;
+                    const bindLocalTools = (): LocalWebTurn | undefined => {
+                        if (!allowLocalTools || connection.signal.aborted) return;
                         const account = feishuUserService.bindChat();
-                        if (!account) return;
                         return {
                             account,
                             connection: connection.signal,
-                            approve: (session, call, timeoutMs, signal) => this.approveFeishu(
+                            approve: (session, call, timeoutMs, signal) => this.approveLocalTool(
                                 ws, profileId, session, call, timeoutMs,
                                 signal ? AbortSignal.any([signal, connection.signal]) : connection.signal,
                             ),
@@ -104,7 +103,7 @@ export class WebService implements IChannelService {
                                 dbSessionId: session.id,
                                 sessionId: channelSessionId,
                                 workPath,
-                                feishu: bindFeishu(),
+                                localTools: bindLocalTools(),
                                 onSteeringRejected: message => {
                                     if (ws.readyState === WebSocket.OPEN) {
                                         ws.send(JSON.stringify({ profileId, type: WebChatEventType.Error, data: { message, steeringRejected: true } }));
@@ -117,7 +116,7 @@ export class WebService implements IChannelService {
                         case WsCommandType.Ask:
                         case WsCommandType.Abort: {
                             if (msg.type === WsCommandType.Approval && typeof msg.id === 'string') {
-                                const pending = this.feishuApprovals.get(`${profileId}/${msg.id}`);
+                                const pending = this.localApprovals.get(`${profileId}/${msg.id}`);
                                 if (pending) {
                                     if (pending.socket === ws && pending.active) pending.resolve(
                                         msg.approval === 'allow' ? ToolApproval.Allow : ToolApproval.Deny,
@@ -126,8 +125,8 @@ export class WebService implements IChannelService {
                                 }
                             }
                             logger.debug(`ws action: type=${msg.type} profileId=${profileId} dbSessionId=${session.id}`);
-                            const feishu = msg.type === WsCommandType.Ask ? bindFeishu() : undefined;
-                            sessionManager.onTriggerWebAction(session.id, msg.type!, msg, feishu).catch(e => logger.error(`ws trigger error: ${e?.message ?? e}`));
+                            const localTools = msg.type === WsCommandType.Ask ? bindLocalTools() : undefined;
+                            sessionManager.onTriggerWebAction(session.id, msg.type!, msg, localTools).catch(e => logger.error(`ws trigger error: ${e?.message ?? e}`));
                             break;
                         }
                         default:
@@ -140,7 +139,7 @@ export class WebService implements IChannelService {
         });
     }
 
-    private async approveFeishu(
+    private async approveLocalTool(
         ws: WebSocket, profileId: string, session: SessionService, call: ChatToolCall, timeoutMs: number, signal: AbortSignal,
     ): Promise<ToolApproval> {
         if (signal.aborted || ws.readyState !== WebSocket.OPEN) return ToolApproval.Deny;
@@ -150,7 +149,7 @@ export class WebService implements IChannelService {
         };
         const { id, promise } = session.enterApproval(call, timeoutMs, ToolApproval.Deny, (approvalId, remainSec) => {
             activated = true;
-            const pending = this.feishuApprovals.get(`${profileId}/${approvalId}`);
+            const pending = this.localApprovals.get(`${profileId}/${approvalId}`);
             if (pending) pending.active = true;
             emit(WebChatEventType.ToolCall, {
                 approvalId, toolCallId: call.id, name: call.name, args: call.args, approvalOnce: true,
@@ -159,14 +158,14 @@ export class WebService implements IChannelService {
             });
         });
         const key = `${profileId}/${id}`;
-        this.feishuApprovals.set(key, { socket: ws, active: activated, resolve: value => session.exitApproval(id, value) });
+        this.localApprovals.set(key, { socket: ws, active: activated, resolve: value => session.exitApproval(id, value) });
         const cancel = () => session.exitApproval(id, ToolApproval.Deny);
         signal.addEventListener('abort', cancel, { once: true });
         try {
             return await promise;
         } finally {
             signal.removeEventListener('abort', cancel);
-            this.feishuApprovals.delete(key);
+            this.localApprovals.delete(key);
             if (activated) emit(WebChatEventType.ApprovalDone, { id });
         }
     }

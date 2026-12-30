@@ -13,7 +13,18 @@ export enum ChannelCapability {
   FileUser = 'file_user',
 }
 
-export interface IChannelService {
+export interface ChannelSearchResult {
+  /** Native destination ID, matching InitSessionContext.sessionId for saved sessions. */
+  remoteId: string;
+  name: string;
+}
+
+export interface ChannelDirectory {
+  /** Optional remote lookup. Missing implementations contribute no results. */
+  searchSessions?(query: string, signal: AbortSignal, warn: (message: string) => void): Promise<ChannelSearchResult[]>;
+}
+
+export interface IChannelService extends ChannelDirectory {
   createSessionHandler(session: SessionService): ChannelSessionHandler;
   /**
    * All four send methods are optional. Implement only what the underlying platform

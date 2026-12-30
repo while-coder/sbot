@@ -22,10 +22,14 @@ import { loadWorkspaceContext } from "../Core/WorkspaceContext";
 
 import { AgentFactory } from "./AgentFactory";
 import { LoggerService } from "../Core/LoggerService";
-import { sessionManager, type FeishuWebTurn } from "../Session/SessionManager";
+import { sessionManager, type LocalWebTurn } from "../Session/SessionManager";
 import { SaverPool } from "./SaverPool";
 import { agendaServicePool } from "../Agenda";
 import { memoryServicePool } from "../Memory/MemoryServicePool";
+import { createChannelFiles } from "../Channel/ChannelFiles";
+import { createChannelTool } from "../Channel/ChannelTool";
+import { channelManager } from "../Channel/ChannelManager";
+import { createFeishuDirectory } from "../Feishu/FeishuDirectory";
 import { createFeishuTools } from "../Feishu/FeishuTools";
 
 export interface AgentRunOptions {
@@ -55,7 +59,7 @@ export interface AgentRunOptions {
     disableWorkspaceMcp?: boolean;
     /** 动态注册到 Agent 的工具列表 */
     agentTools?: AgentTool[];
-    feishu?: { turn: FeishuWebTurn; whitelist?: string[]; timeoutMs: number };
+    localTools?: { turn: LocalWebTurn; whitelist?: string[]; timeoutMs: number };
     /** 归属会话 DB 主键（channel_session.id） */
     dbSessionId: string;
     /** memoryProfiles 中的 UUID；空表示不启用 memory */
@@ -153,15 +157,19 @@ export class AgentRunner {
 
             let turnCallbacks = callbacks;
             let turnTools = agentTools;
-            const feishu = useSbotRuntime ? options.feishu : undefined;
-            if (feishu && !feishu.turn.connection.aborted) {
-                const { turn, whitelist, timeoutMs } = feishu;
-                const { tools, approvalPreview } = createFeishuTools(
-                    turn.account, workPath, config.getSaverThreadDir(saverId, threadId), saverHandle.saver, turn.connection,
+            const localTools = useSbotRuntime ? options.localTools : undefined;
+            if (localTools && !localTools.turn.connection.aborted) {
+                const { turn, whitelist, timeoutMs } = localTools;
+                const attachmentDir = config.getSaverThreadDir(saverId, threadId);
+                const files = createChannelFiles(workPath, attachmentDir, saverHandle.saver);
+                const channel = createChannelTool(channelManager, turn.connection, files, createFeishuDirectory(turn.account));
+                const feishu = turn.account && createFeishuTools(
+                    turn.account, workPath, attachmentDir, saverHandle.saver, turn.connection,
                 );
+                const tools = [channel.tool, ...(feishu?.tools ?? [])];
                 const enabled = whitelist ? tools.filter(tool => whitelist.includes(tool.name)) : tools;
                 if (enabled.length) {
-                    const user = turn.account.account;
+                    const user = turn.account?.account;
                     if (user) {
                         const info = JSON.stringify({ name: user.name, open_id: user.openId }).replaceAll('<', '\\u003c');
                         dynamicPrompts.push(`<current-feishu-user>${info}</current-feishu-user>`);
@@ -174,11 +182,13 @@ export class AgentRunner {
                             if (names.has(call.name)) {
                                 let preview;
                                 try {
-                                    preview = await approvalPreview(call);
+                                    preview = call.name === channel.tool.name
+                                        ? await channel.approvalPreview(call)
+                                        : await feishu?.approvalPreview(call);
                                 } catch {
                                     return ToolApproval.Deny;
                                 }
-                                // Sending as the authorized user always needs a fresh decision.
+                                // Sending to a channel or as the authorized user always needs a fresh decision.
                                 if (preview) return turn.approve(session, preview, timeoutMs, toolSignal);
                             }
                             return callbacks.executeTool?.(call, toolSignal) ?? ToolApproval.Allow;

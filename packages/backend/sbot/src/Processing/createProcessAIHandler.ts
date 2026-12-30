@@ -126,7 +126,7 @@ export function createProcessAIHandler(): ProcessAIHandler {
         const onStreamMessage = verbose
             ? (msg: ChatMessage) => sessionHandler.onStreamMessage(msg, args)
             : undefined;
-        const feishu = webInteractive ? (args as ChannelRouteArgs).feishu : undefined;
+        const localTools = webInteractive ? (args as ChannelRouteArgs).localTools : undefined;
 
         const showAsk = async (ask: PendingAsk) => {
             args.registerAskFollowUps?.();
@@ -259,8 +259,8 @@ export function createProcessAIHandler(): ProcessAIHandler {
                 disableWorkspaceSkills,
                 disableWorkspaceMcp,
                 agentTools,
-                feishu: feishu ? {
-                    turn: feishu,
+                localTools: localTools ? {
+                    turn: localTools,
                     whitelist,
                     timeoutMs: sessionHandler.approvalTimeoutMs,
                 } : undefined,

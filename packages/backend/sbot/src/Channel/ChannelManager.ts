@@ -192,12 +192,20 @@ export class ChannelManager {
         await this.startChannel(channelId);
     }
 
+    getChannelIds() { return Object.keys(config.settings.channels ?? {}); }
     getChannel(channelId: string) { return config.getChannel(channelId); }
     getService(channelId: string) { return this.services.get(channelId); }
 
     /** 由内置 channel（WEB_CHANNEL_ID）等不走 plugin 路径的 service 主动注册。dispose 时统一回收。 */
     registerService(channelId: string, service: IChannelService): void {
         this.services.set(channelId, service);
+    }
+
+    async listChannelTargets(filter: { channelId?: string; id?: number }) {
+        return database.findAll<Pick<ChannelSessionRow, 'id' | 'channelId' | 'sessionId' | 'sessionName' | 'autoSessionName'>>(database.channelSession, {
+            where: filter, attributes: ['id', 'channelId', 'sessionId', 'sessionName', 'autoSessionName'],
+            order: [['id', 'DESC']],
+        });
     }
 
     async sendTextToSession(dbSessionId: number, text: string): Promise<SendResult> {
