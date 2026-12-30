@@ -1,8 +1,7 @@
-import { destination, searchByIdentity, searchLimit } from './FeishuDirectory';
 import { createChannelFiles } from '../Channel/ChannelFiles';
 import { createAgentTool, createSuccessResult, createTextContent, type ChatToolCall, type IAgentSaverService } from 'scorpio.ai';
 import { z } from 'zod';
-import { appLookupField, FeishuError, type Action, type Identity, type FeishuChatAccount } from './FeishuUserService';
+import { destination, searchByIdentity, searchLimit, appLookupField, FeishuError, type Action, type Identity, type FeishuChatAccount } from 'channel.lark';
 
 const sendText = 'feishu_send_text';
 const sendFile = 'feishu_send_file';

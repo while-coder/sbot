@@ -1,8 +1,8 @@
 import { ChannelManager } from '../src/Channel/ChannelManager';
 import type { IChannelService } from 'channel.base';
-import { createFeishuDirectory } from '../src/Feishu/FeishuDirectory';
+import { feishuUserService, larkPlugin } from 'channel.lark';
 import { strict as assert } from 'node:assert';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import { createChannelFiles } from '../src/Channel/ChannelFiles';
 import { createChannelTool } from '../src/Channel/ChannelTool';
 
@@ -12,7 +12,12 @@ function fixture(personal = false) {
         { id: 8, channelId: 'b', sessionId: 'remote', sessionName: '', autoSessionName: 'Ops' },
     ];
     const sent: unknown[] = [];
-    const channels = new ChannelManager();
+    const data = {
+        listSessionTargets: async (channelId?: string) => rows.filter(row => !channelId || row.channelId === channelId),
+        getSession: async (id: number) => rows.find(row => row.id === id) ?? null,
+    };
+    const channels = new ChannelManager(data as never);
+    channels.getPlugin = type => type === 'lark' ? larkPlugin : undefined;
     channels.getChannelIds = () => ['a', 'b'];
     channels.getChannel = id => ({ name: id, type: id === 'a' ? 'lark' : 'slack', config: { appId: 'cli_demo' } } as never);
     const service = {
@@ -29,12 +34,9 @@ function fixture(personal = false) {
         send: async (sender: string, recipient: unknown, message: unknown) => sent.push({ sender, recipient, message }),
     };
     const controller = new AbortController();
-    const data = {
-        listSessionTargets: async (channelId?: string) => rows.filter(row => !channelId || row.channelId === channelId),
-        getSession: async (id: number) => rows.find(row => row.id === id) ?? null,
-    };
-    const directory = personal ? createFeishuDirectory(account as never) : undefined;
-    const messaging = channels.createMessaging(directory, data as never);
+    const binding = mock.method(feishuUserService, 'bindChat', () => personal ? account : undefined);
+    const messaging = channels.createMessaging();
+    binding.mock.restore();
     const api = createChannelTool(messaging, controller.signal, createChannelFiles('.', '.', {} as never));
     const search = async (query = '') => JSON.parse((await api.tool.invoke({ action: 'search', query })).content[0].text).items;
     return { ...api, messaging, search, sent, account, controller, rows, channels };
@@ -168,6 +170,22 @@ test('notifications can search and send directly with isolated discovery per cal
     const { items } = await messaging.search({ channelId: 'a', query: 'Team' });
     const recipient = { channelId: items[0].channelId, remoteId: items[0].remoteId };
     await messaging.send(recipient, { text: 'Build finished' });
+    channels.getPlugin = () => undefined;
     await assert.rejects(channels.createMessaging().send(recipient, { text: 'Other caller' }), /authorized/);
     assert.deepEqual(sent, [{ id: 'team', text: 'Build finished' }]);
+});
+
+test('direct messaging selects the channel identity by default and never falls back from a requested user', async () => {
+    const { messaging, sent, channels } = fixture(true);
+    await messaging.send({ sessionId: 7 }, { text: 'bot' });
+    await messaging.send({ sessionId: 7, sender: 'user' }, { text: 'personal' });
+    assert.deepEqual(sent, [
+        { id: 'oc_group', text: 'bot' },
+        { sender: 'user', recipient: { type: 'chat_id', id: 'oc_group' }, message: { text: 'personal' } },
+    ]);
+    await assert.rejects(messaging.send({ sessionId: 8, sender: 'user' }, { text: 'other channel' }), /unavailable/);
+    const channel = channels.getChannel('a')!;
+    channels.getChannel = () => ({ ...channel, config: { ...channel.config, domain: 'lark' } });
+    await assert.rejects(messaging.send({ sessionId: 7, sender: 'user' }, { text: 'international' }), /unavailable/);
+    assert.equal(sent.length, 2);
 });

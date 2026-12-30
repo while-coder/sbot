@@ -28,8 +28,6 @@ import { agendaServicePool } from "../Agenda";
 import { memoryServicePool } from "../Memory/MemoryServicePool";
 import { createChannelFiles } from "../Channel/ChannelFiles";
 import { createChannelTool } from "../Channel/ChannelTool";
-import { channelManager } from "../Channel/ChannelManager";
-import { createFeishuDirectory } from "../Feishu/FeishuDirectory";
 import { createFeishuTools } from "../Feishu/FeishuTools";
 
 export interface AgentRunOptions {
@@ -162,8 +160,7 @@ export class AgentRunner {
                 const { turn, whitelist, timeoutMs } = localTools;
                 const attachmentDir = config.getSaverThreadDir(saverId, threadId);
                 const files = createChannelFiles(workPath, attachmentDir, saverHandle.saver);
-                const messaging = channelManager.createMessaging(createFeishuDirectory(turn.account));
-                const channel = createChannelTool(messaging, turn.connection, files);
+                const channel = createChannelTool(turn.messaging, turn.connection, files);
                 const feishu = turn.account && createFeishuTools(
                     turn.account, workPath, attachmentDir, saverHandle.saver, turn.connection,
                 );

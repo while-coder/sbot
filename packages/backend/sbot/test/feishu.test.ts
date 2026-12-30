@@ -2,12 +2,11 @@ import { strict as assert } from 'node:assert';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { FeishuConfigStore } from '../src/Feishu/FeishuConfigStore';
 import { canAccessLocalFeishu } from '../src/Feishu/FeishuAccess';
 import type { IncomingMessage } from 'node:http';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { FeishuUserService, type Action } from '../src/Feishu/FeishuUserService';
+import { FeishuConfigStore, FeishuUserService, feishuUserService, larkPlugin, type Action } from 'channel.lark';
 import { createFeishuTools } from '../src/Feishu/FeishuTools';
 
 const recipient = { type: 'open_id', id: 'ou_friend' } as const;
@@ -236,6 +235,12 @@ test('Feishu tools enforce the selected identity, actions and current grant', as
     assert.equal(scope, 'im:message im:message.send_as_user im:resource');
     await delay(1100);
     service = restart();
+    t.mock.method(feishuUserService, 'bindChat', () => service.bindChat());
+    const resolveAccount = larkPlugin.bindPersonal!()!;
+    assert.equal(resolveAccount({ appId: 'cli_other' }), undefined);
+    const personal = resolveAccount({ appId: 'cli_test' })!;
+    await personal.sendText!(recipient.id, 'personal test', new AbortController().signal);
+    assert.match(calls.at(-1)!, /Bearer person$/);
     const both = service.bindChat()!;
     assert.equal(both.account?.openId, 'ou_self');
     assert.deepEqual(tools().tools.map(tool => tool.name), ['feishu_send_text', 'feishu_send_file']);
@@ -251,6 +256,10 @@ test('Feishu tools enforce the selected identity, actions and current grant', as
     assert.deepEqual(calls.slice(-2), ['/open-apis/im/v1/files Bearer person', '/open-apis/im/v1/messages Bearer person']);
     service.disconnect();
     assert.equal(restart().status().account, null);
+    const afterDisconnect = calls.length;
+    await assert.rejects(personal.sendText!(recipient.id, 'revoked', new AbortController().signal), /changed/);
+    assert.equal(larkPlugin.bindPersonal!(), undefined);
+    assert.equal(calls.length, afterDisconnect);
     await assert.rejects(both.send('user', recipient, file), /changed/);
     await assert.rejects(tools().tools[0].invoke(args));
     await service.send('cli_test', recipient, { text: 'still enabled' });

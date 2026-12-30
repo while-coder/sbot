@@ -1,4 +1,4 @@
-import type { ChannelDirectory, ChannelSearchResult } from 'channel.base';
+import type { ChannelDirectory, ChannelSearchResult, PersonalAccountResolver } from 'channel.base';
 import { ChannelPlugin, ChannelPluginContext, IChannelService, ChannelSessionInfo, ChannelCapability } from "channel.base";
 import { ChannelUserRow, database, type ChannelSessionRow } from "../Core/Database";
 import { TimeUtils, formatError } from "scorpio.ai";
@@ -75,6 +75,8 @@ async function doInitSession(channelId: string, ctx: import("channel.base").Init
 export type SendResult = { ok: true } | { ok: false; error: string };
 
 export class ChannelManager {
+    constructor(private readonly sessionData?: SessionData) {}
+
     private pluginLoader = new PluginLoader();
     private services = new Map<string, IChannelService>();
 
@@ -203,8 +205,8 @@ export class ChannelManager {
     }
 
     /** Keep personal authorization and discovered remote IDs scoped to one caller. */
-    createMessaging(personal?: PersonalDirectory, data = channelDataService) {
-        return createChannelMessaging(this, data, personal);
+    createMessaging() {
+        return createChannelMessaging(this, this.sessionData ?? channelDataService);
     }
 
     sendTextToSession(dbSessionId: number, text: string): Promise<SendResult> {
@@ -217,7 +219,7 @@ export class ChannelManager {
 
     private async sendToSession(dbSessionId: number, message: SessionMessage): Promise<SendResult> {
         try {
-            const row = await channelDataService.getSession(dbSessionId);
+            const row = await (this.sessionData ?? channelDataService).getSession(dbSessionId);
             if (!row) return { ok: false, error: `session not found: dbSessionId=${dbSessionId}` };
             await deliver(this.getService(row.channelId), row.channelId, row.sessionId, message);
             return { ok: true };
@@ -308,22 +310,23 @@ async function deliver(service: IChannelService | undefined, channelId: string, 
 
 type ChannelMessage = { text: string } | { file: { buffer: Buffer; originalname: string } };
 
-export interface PersonalDirectory extends ChannelDirectory {
-    label: string;
-    matches(channel: ReturnType<ChannelManager['getChannel']>): boolean;
-    accepts(remoteId: string): boolean;
-    sendText?(id: string, text: string, signal: AbortSignal): Promise<unknown>;
-    sendFile?(id: string, file: { buffer: Buffer; originalname: string }, signal: AbortSignal): Promise<unknown>;
-}
+type SessionData = Pick<typeof channelDataService, 'getSession' | 'listSessionTargets'>;
 
-function createChannelMessaging(channels: ChannelManager, data: typeof channelDataService, personal?: PersonalDirectory) {
+function createChannelMessaging(channels: ChannelManager, data: SessionData) {
+    // Capture grants before any queued work. A later login cannot change this caller's sender.
+    const bindings = new Map<string, PersonalAccountResolver | undefined>();
+    for (const id of channels.getChannelIds()) {
+        const type = channels.getChannel(id)?.type;
+        if (type && !bindings.has(type)) bindings.set(type, channels.getPlugin(type)?.bindPersonal?.());
+    }
     const key = (channelId: string, remoteId: string) => JSON.stringify([channelId, remoteId]);
     const names = new Map<string, string>();
     // Only a channel's own lookup can establish a new destination for its bot.
     const discovered = new Map<string, ChannelDirectory>();
 
     function personalAccount(channelId: string) {
-        return personal?.matches(channels.getChannel(channelId)) ? personal : undefined;
+        const channel = channels.getChannel(channelId);
+        return channel && bindings.get(channel.type)?.(channel.config);
     }
 
     function describe(channelId: string, remoteId: string, row?: SessionTarget) {
@@ -374,20 +377,21 @@ function createChannelMessaging(channels: ChannelManager, data: typeof channelDa
             }
             const sources = [];
             for (const channelId of ids) {
-                for (const directory of [channels.getService(channelId), personalAccount(channelId)]) {
+                const service = channels.getService(channelId);
+                for (const directory of [service, personalAccount(channelId)]) {
                     if (!directory?.searchSessions) continue;
                     const pending = lookups.get(directory) ?? lookup(directory, channelId, keyword);
                     lookups.set(directory, pending);
-                    sources.push({ channelId, directory, pending });
+                    sources.push({ channelId, service: directory === service ? service : undefined, pending });
                 }
             }
             // Lookups run concurrently. Merge in channel order so offsets stay stable.
-            for (const { channelId, directory, pending } of sources) {
+            for (const { channelId, service, pending } of sources) {
                 const results = await pending;
                 signal.throwIfAborted();
                 for (const { remoteId, name } of results) {
                     const id = key(channelId, remoteId);
-                    if (directory !== personal) discovered.set(id, directory);
+                    if (service) discovered.set(id, service);
                     if (name) names.set(id, name);
                     matches.set(id, { channelId, remoteId });
                 }
@@ -412,7 +416,7 @@ function createChannelMessaging(channels: ChannelManager, data: typeof channelDa
         const target = describe(channelId, remoteId, row ?? undefined);
         const sender = input.sender ?? 'channel';
         if (!(isFile ? target.fileSenders : target.senders).includes(sender)) throw new Error('Sender unavailable for this conversation');
-        const senderLabel = sender === 'user' ? personal!.label : target.channel || target.channelId;
+        const senderLabel = sender === 'user' ? personalAccount(channelId)!.label : target.channel || target.channelId;
         return { target, sender, remoteId, senderLabel };
     }
 
@@ -421,8 +425,10 @@ function createChannelMessaging(channels: ChannelManager, data: typeof channelDa
         const { target, sender, remoteId } = await resolve(input, 'file' in message);
         signal.throwIfAborted();
         if (sender === 'user') {
-            if ('file' in message) await personal!.sendFile!(remoteId, message.file, signal);
-            else await personal!.sendText!(remoteId, message.text, signal);
+            const personal = personalAccount(target.channelId);
+            if (!personal) throw new Error('Personal account unavailable for this channel');
+            if ('file' in message) await personal.sendFile!(remoteId, message.file, signal);
+            else await personal.sendText!(remoteId, message.text, signal);
         } else {
             const service = channels.getService(target.channelId);
             if (target.sessionId == null && service !== discovered.get(key(target.channelId, remoteId))) {

@@ -24,6 +24,16 @@ export interface ChannelDirectory {
   searchSessions?(query: string, signal: AbortSignal, warn: (message: string) => void): Promise<ChannelSearchResult[]>;
 }
 
+/** Caller-scoped personal identity. Never store its grant on a shared bot service. */
+export interface ChannelPersonalAccount extends ChannelDirectory {
+  label: string;
+  accepts(remoteId: string): boolean;
+  sendText?(id: string, text: string, signal: AbortSignal): Promise<unknown>;
+  sendFile?(id: string, file: { buffer: Buffer; originalname: string }, signal: AbortSignal): Promise<unknown>;
+}
+
+export type PersonalAccountResolver = (config: Record<string, any>) => ChannelPersonalAccount | undefined;
+
 export interface IChannelService extends ChannelDirectory {
   createSessionHandler(session: SessionService): ChannelSessionHandler;
   /**
@@ -106,6 +116,8 @@ export interface ChannelPlugin {
   getQRCode?(key: string, params?: any): Promise<{ url: string; type: 'image' | 'link' }>;
   /** Long-poll until QR scan completes for the given config key. Returns credentials object, or null if expired. */
   awaitQRResult?(key: string): Promise<Record<string, any> | null>;
+  /** Snapshot authorized accounts once per messaging caller, then select by channel configuration. */
+  bindPersonal?(): PersonalAccountResolver | undefined;
   init(ctx: ChannelPluginContext): Promise<IChannelService | undefined>;
   dispose?(): Promise<void>;
 }

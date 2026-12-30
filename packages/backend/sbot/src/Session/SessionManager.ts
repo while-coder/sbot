@@ -17,9 +17,10 @@ import { getBuiltInCommands } from "./BuiltInCommands";
 import { database, type ChannelSessionRow } from "../Core/Database";
 import { LoggerService } from "../Core/LoggerService";
 import { getAskInfo, loadPendingAsk, type AskSubmission, type PendingAsk } from "../Processing/PendingAsk";
-import type { FeishuChatAccount } from "../Feishu/FeishuUserService";
+import type { FeishuChatAccount } from "channel.lark";
 
 export interface LocalWebTurn {
+    messaging: ReturnType<typeof channelManager.createMessaging>;
     account?: FeishuChatAccount;
     connection: AbortSignal;
     approve(session: SessionService, call: ChatToolCall, timeoutMs: number, signal?: AbortSignal): Promise<ToolApproval>;

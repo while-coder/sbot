@@ -1,6 +1,5 @@
-import type { PersonalDirectory } from '../Channel/ChannelManager';
-import type { FeishuChatAccount } from './FeishuUserService';
-import { FeishuError, type Identity } from './FeishuUserService';
+import type { ChannelPersonalAccount, PersonalAccountResolver } from 'channel.base';
+import { FeishuError, feishuUserService, type Identity } from './FeishuUserService';
 
 export const searchLimit = 50;
 
@@ -39,14 +38,12 @@ export async function searchByIdentity<T extends { name: string } & ({ chatId: s
     return [...merged.values()];
 }
 
-// Personal access belongs to the initiating local turn, never to the shared bot service.
-export function createFeishuDirectory(account?: FeishuChatAccount): PersonalDirectory | undefined {
+export function bindFeishuPersonal(): PersonalAccountResolver | undefined {
+    const account = feishuUserService.bindChat();
     if (!account?.account) return;
     const enabled = account.enabled.user;
-    return {
+    const personal: ChannelPersonalAccount = {
         label: `Feishu User · ${account.account.name} (${account.senders.user})`,
-        matches: channel => channel?.type === 'lark' && (channel.config.domain ?? 'feishu') === 'feishu'
-            && account.senders.app === channel.config.appId,
         accepts: id => /^(oc|ou)_[\w-]{1,128}$/.test(id),
         sendText: enabled.includes('text') ? (id, text, signal) =>
             account.send('user', destination(id), { text }, signal) : undefined,
@@ -72,4 +69,6 @@ export function createFeishuDirectory(account?: FeishuChatAccount): PersonalDire
             ];
         },
     };
+    return config => (config.domain ?? 'feishu') === 'feishu' && config.appId === account.senders.app
+        ? personal : undefined;
 }

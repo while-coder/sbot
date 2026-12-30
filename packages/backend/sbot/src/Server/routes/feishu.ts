@@ -1,11 +1,12 @@
 import type { Application, Request, Response } from 'express';
 import multer from 'multer';
 import { canAccessLocalFeishu } from '../../Feishu/FeishuAccess';
-import { FeishuError, feishuUserService, feishuFileLimit, feishuPath, validateFeishuConfigOrigin } from '../../Feishu/FeishuUserService';
+import { FeishuError, feishuUserService, feishuPath, validateFeishuConfigOrigin } from 'channel.lark';
+import { channelFileLimit } from '../../Channel/ChannelFiles';
 
 const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: feishuFileLimit, files: 1, fields: 3, fieldSize: 256 },
+    limits: { fileSize: channelFileLimit, files: 1, fields: 3, fieldSize: 256 },
     defParamCharset: 'utf8',
 }).single('file');
 
