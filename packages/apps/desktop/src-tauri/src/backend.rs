@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -17,13 +18,15 @@ const DEFAULT_PORT: u16 = 5500;
 const READY_TIMEOUT: Duration = Duration::from_secs(60);
 const PROBE_INTERVAL: Duration = Duration::from_millis(500);
 
-/// 当前运行中的后端实例（单实例应用，实际最多一个；owned=false 表示复用外部服务，退出时绝不回收）
-static INSTANCES: Mutex<Vec<Arc<Backend>>> = Mutex::new(Vec::new());
+// 启动、探活、替换和退出串行执行，避免同时拉起两个后端。
+static INSTANCE: Mutex<Option<Backend>> = Mutex::new(None);
+static STOPPING: AtomicBool = AtomicBool::new(false);
 
-pub struct Backend {
-    pub port: u16,
-    pub owned: bool,
-    child: Mutex<Option<Child>>,
+struct Backend {
+    port: u16,
+    child: Option<Child>,
+    #[cfg(windows)]
+    _job: Option<win32job::Job>,
 }
 
 /// 后端状态快照：事件推送（sbot://status）与查询（get_backend_info）双保险的数据源
@@ -81,35 +84,78 @@ pub fn get_backend_info(app: &AppHandle) -> BackendState {
         .unwrap_or_else(BackendState::starting)
 }
 
-/// setup 阶段调用：起线程完成后端探测/拉起，不阻塞事件循环（前端显示 SplashGate）
 pub fn start_async(app: AppHandle) {
-    std::thread::spawn(move || match start_backend(&app) {
+    std::thread::spawn(move || {
+        let _ = ensure_ready(&app);
+        while !STOPPING.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_secs(1));
+            let mut current = INSTANCE.lock().unwrap();
+            if STOPPING.load(Ordering::Acquire) {
+                break;
+            }
+            if current.as_mut().is_some_and(Backend::exited) {
+                let _ = replace_backend(&app, &mut current);
+            }
+        }
+    });
+}
+
+fn healthy(port: u16) -> bool {
+    http_request(port, "GET", "/api/about", &HashMap::new(), None)
+        .is_some_and(|resp| is_sbot_response(&resp))
+}
+
+pub fn ensure_ready(app: &AppHandle) -> Result<u16, String> {
+    let mut current = INSTANCE.lock().unwrap();
+    if STOPPING.load(Ordering::Acquire) {
+        return Err("Desktop 正在退出".into());
+    }
+    if let Some(backend) = current.as_mut() {
+        if backend.responsive() {
+            return Ok(backend.port);
+        }
+    }
+    replace_backend(app, &mut current)
+}
+
+fn replace_backend(app: &AppHandle, current: &mut Option<Backend>) -> Result<u16, String> {
+    if let Some(old) = current.take() {
+        update_state(app, "starting", None, false, "正在恢复 sbot 服务…", None);
+        old.shutdown_blocking();
+    }
+    if STOPPING.load(Ordering::Acquire) {
+        return Err("Desktop 正在退出".into());
+    }
+    match start_backend(app) {
         Ok(backend) => {
-            INSTANCES.lock().unwrap().push(backend.clone());
             let port = backend.port;
-            let message = if backend.owned {
+            let owned = backend.child.is_some();
+            *current = Some(backend);
+            let message = if owned {
                 format!("已启动 sbot 服务（端口 {port}）")
             } else {
                 format!("已连接本机 sbot 服务（端口 {port}）")
             };
             tauri_plugin_log::log::info!("{message}");
-            update_state(&app, "ready", Some(port), backend.owned, &message, None);
+            update_state(app, "ready", Some(port), owned, &message, None);
+            Ok(port)
         }
         Err(message) => {
             tauri_plugin_log::log::error!("后端启动失败：{message}");
-            update_state(&app, "failed", None, false, &message, None);
+            update_state(app, "failed", None, false, &message, None);
+            Err(message)
         }
-    });
+    }
 }
 
-/// RunEvent::Exit 时调用：只回收本应用拉起的实例
 pub fn shutdown_all() {
-    for backend in INSTANCES.lock().unwrap().drain(..) {
+    STOPPING.store(true, Ordering::Release);
+    if let Some(backend) = INSTANCE.lock().unwrap().take() {
         backend.shutdown_blocking();
     }
 }
 
-fn start_backend(app: &AppHandle) -> Result<Arc<Backend>, String> {
+fn start_backend(app: &AppHandle) -> Result<Backend, String> {
     let no_reuse = std::env::var("SBOT_DESKTOP_NO_REUSE").ok().is_some_and(|v| v != "0");
     if !no_reuse {
         update_state(app, "starting", None, false, "正在探测本机 sbot 服务…", None);
@@ -122,11 +168,12 @@ fn start_backend(app: &AppHandle) -> Result<Arc<Backend>, String> {
                 &format!("已连接本机 sbot 服务（端口 {port}）"),
                 None,
             );
-            return Ok(Arc::new(Backend {
+            return Ok(Backend {
                 port,
-                owned: false,
-                child: Mutex::new(None),
-            }));
+                child: None,
+                #[cfg(windows)]
+                _job: None,
+            });
         }
     }
 
@@ -140,19 +187,19 @@ fn start_backend(app: &AppHandle) -> Result<Arc<Backend>, String> {
         None,
     );
 
-    let (child, stderr_tail) = spawn_backend(app, port)?;
-    let backend = Arc::new(Backend {
+    let (mut child, stderr_tail) = spawn_backend(app, port)?;
+    #[cfg(windows)]
+    let job = assign_job_object(&mut child);
+    let result = wait_ready(port, &mut child, &stderr_tail);
+    let backend = Backend {
         port,
-        owned: true,
-        child: Mutex::new(Some(child)),
-    });
-    // 先注册再等待就绪：等待期间关闭窗口也能从 INSTANCES 拿到句柄做回收
-    INSTANCES.lock().unwrap().push(backend.clone());
-
-    {
-        let mut guard = backend.child.lock().unwrap();
-        let child = guard.as_mut().expect("child 已注册");
-        wait_ready(port, child, &stderr_tail)?;
+        child: Some(child),
+        #[cfg(windows)]
+        _job: job,
+    };
+    if let Err(e) = result {
+        backend.shutdown_blocking();
+        return Err(e);
     }
     Ok(backend)
 }
@@ -160,10 +207,8 @@ fn start_backend(app: &AppHandle) -> Result<Arc<Backend>, String> {
 /// 探测候选端口上是否已有 sbot 在跑（用户 CLI 装的服务），命中则直接复用
 fn detect_existing() -> Option<u16> {
     for port in candidate_ports() {
-        if let Some(resp) = http_request(port, "GET", "/api/about", &HashMap::new(), None) {
-            if is_sbot_response(&resp) {
-                return Some(port);
-            }
+        if healthy(port) {
+            return Some(port);
         }
     }
     None
@@ -274,9 +319,11 @@ fn spawn_backend(app: &AppHandle, port: u16) -> Result<(Child, Arc<Mutex<Vec<Str
 
     // 收集 stderr 最近 50 行，失败时展示给用户
     if let Some(stderr) = child.stderr.take() {
+        let pid = child.id();
         let tail = stderr_tail.clone();
         std::thread::spawn(move || {
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                tauri_plugin_log::log::warn!("[sbot pid={pid} stderr] {line}");
                 let mut buf = tail.lock().unwrap();
                 buf.push(line);
                 let len = buf.len();
@@ -286,9 +333,6 @@ fn spawn_backend(app: &AppHandle, port: u16) -> Result<(Child, Arc<Mutex<Vec<Str
             }
         });
     }
-
-    #[cfg(windows)]
-    assign_job_object(&mut child);
 
     Ok((child, stderr_tail))
 }
@@ -318,17 +362,15 @@ fn node_sidecar_path() -> Result<PathBuf, String> {
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// 把子进程绑定到 KILL_ON_JOB_CLOSE 的 Job Object 并故意泄漏句柄：
-/// launcher 无论正常退出还是崩溃，内核关闭句柄时都会回收整棵进程树（防 node-pty shell 残留的主防线）
+/// 实例退出时关闭 Job，回收其派生进程。
 #[cfg(windows)]
-fn assign_job_object(child: &mut Child) {
+fn assign_job_object(child: &mut Child) -> Option<win32job::Job> {
     use std::os::windows::io::AsRawHandle;
     let mut info = win32job::ExtendedLimitInfo::new();
     info.limit_kill_on_job_close();
-    if let Ok(job) = win32job::Job::create_with_limit_info(&info) {
-        let _ = job.assign_process(child.as_raw_handle() as _);
-        std::mem::forget(job);
-    }
+    let job = win32job::Job::create_with_limit_info(&info).ok()?;
+    job.assign_process(child.as_raw_handle() as _).ok()?;
+    Some(job)
 }
 
 fn wait_ready(
@@ -338,10 +380,11 @@ fn wait_ready(
 ) -> Result<(), String> {
     let deadline = Instant::now() + READY_TIMEOUT;
     while Instant::now() < deadline {
-        if let Some(resp) = http_request(port, "GET", "/api/about", &HashMap::new(), None) {
-            if is_sbot_response(&resp) {
-                return Ok(());
-            }
+        if STOPPING.load(Ordering::Acquire) {
+            return Err("Desktop 正在退出".into());
+        }
+        if healthy(port) {
+            return Ok(());
         }
         if let Ok(Some(status)) = child.try_wait() {
             let log = stderr_tail.lock().unwrap().join("\n");
@@ -395,14 +438,39 @@ fn is_sbot_response(resp: &str) -> bool {
 
 
 impl Backend {
-    /// 退出回收（仅 owned 实例）：POST /api/shutdown 优雅关停 → 信号 → 强杀，逐级升级
-    fn shutdown_blocking(&self) {
-        if !self.owned {
+    fn responsive(&mut self) -> bool {
+        if self.exited() {
+            return false;
+        }
+        if healthy(self.port) {
+            return true;
+        }
+        std::thread::sleep(PROBE_INTERVAL);
+        if healthy(self.port) {
+            return true;
+        }
+        tauri_plugin_log::log::warn!("sbot 探活失败，准备恢复（端口 {}）", self.port);
+        false
+    }
+
+    fn exited(&mut self) -> bool {
+        let Some(child) = self.child.as_mut() else {
+            return false;
+        };
+        if let Ok(Some(status)) = child.try_wait() {
+            tauri_plugin_log::log::warn!("sbot 后端已退出 pid={} port={} {status}", child.id(), self.port);
+            self.child = None;
+            return true;
+        }
+        false
+    }
+
+    fn shutdown_blocking(mut self) {
+        if self.exited() {
             return;
         }
-        let mut child = match self.child.lock().unwrap().take() {
-            Some(c) => c,
-            None => return,
+        let Some(mut child) = self.child.take() else {
+            return;
         };
 
         let headers = HashMap::from([("X-Sbot-Shutdown-Source", "desktop")]);
@@ -410,7 +478,8 @@ impl Backend {
 
         let deadline = Instant::now() + Duration::from_secs(8);
         while Instant::now() < deadline {
-            if matches!(child.try_wait(), Ok(Some(_))) {
+            if let Ok(Some(status)) = child.try_wait() {
+                tauri_plugin_log::log::info!("sbot 已停止 pid={} {status}", child.id());
                 return;
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -431,12 +500,78 @@ impl Backend {
 
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline {
-            if matches!(child.try_wait(), Ok(Some(_))) {
+            if let Ok(Some(status)) = child.try_wait() {
+                tauri_plugin_log::log::info!("sbot 已停止 pid={} {status}", child.id());
                 return;
             }
             std::thread::sleep(Duration::from_millis(100));
         }
         let _ = child.kill();
-        let _ = child.wait();
+        if let Ok(status) = child.wait() {
+            tauri_plugin_log::log::info!("sbot 已停止 pid={} {status}", child.id());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn external(port: u16) -> Backend {
+        Backend {
+            port,
+            child: None,
+            #[cfg(windows)]
+            _job: None,
+        }
+    }
+
+    #[test]
+    fn unexpected_exit_is_detected_once() {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .arg("--invalid-test-flag")
+            .stderr(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(!child.wait().unwrap().success());
+        let mut backend = external(0);
+        backend.child = Some(child);
+        assert!(backend.exited());
+        assert!(!backend.exited());
+    }
+
+    #[test]
+    fn transient_failure_reuses_service() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut backend = external(listener.local_addr().unwrap().port());
+        let server = std::thread::spawn(move || {
+            for response in ["503 Busy", "200 OK"] {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut request = String::new();
+                BufReader::new(&socket).read_line(&mut request).unwrap();
+                assert!(request.starts_with("GET /api/about "));
+                write!(socket, "HTTP/1.1 {response}\r\nContent-Length: 4\r\n\r\nsbot").unwrap();
+            }
+        });
+        assert!(backend.responsive());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn failed_probe_does_not_stop_external_service() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut backend = external(listener.local_addr().unwrap().port());
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                drop(listener.accept().unwrap());
+            }
+            listener
+        });
+        assert!(!backend.responsive());
+        backend.shutdown_blocking();
+        let listener = server.join().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
     }
 }

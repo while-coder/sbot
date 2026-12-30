@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { SButton } from '@qingfeng346/ui-kit'
-import { backend } from '../../../lib/backend'
+import { invoke } from '@tauri-apps/api/core'
 import { emitSettingsChanged } from '../../../lib/settingsEvents'
 import { resolvedThemeRef } from '../../../theme/theme'
 
@@ -11,14 +11,15 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ settingsChanged: [] }>()
 
+const port = ref<number>()
 const url = computed(() => {
-  const target = new URL('/webui/', backend.baseUrl)
+  if (!port.value) return
+  const target = new URL('/webui/', 'http://127.0.0.1:' + port.value)
   target.searchParams.set('desktopSettings', resolvedThemeRef.value)
   target.hash = `/settings/${props.section}`
   return target
 })
 const frame = ref<HTMLIFrameElement>()
-const attempt = ref(0)
 const status = ref<'loading' | 'ready' | 'failed'>('loading')
 let loadTimeout: ReturnType<typeof setTimeout>
 
@@ -28,13 +29,18 @@ function waitForPage() {
   loadTimeout = setTimeout(() => { status.value = 'failed' }, 15_000)
 }
 
-function retry() {
-  waitForPage()
-  attempt.value++
+async function retry() {
+  status.value = 'loading'
+  port.value = undefined
+  try {
+    port.value = await invoke<number>('ensure_backend')
+  } catch {
+    status.value = 'failed'
+  }
 }
 
 function onMessage(event: MessageEvent) {
-  if (event.origin !== url.value.origin || event.source !== frame.value?.contentWindow) return
+  if (event.origin !== url.value?.origin || event.source !== frame.value?.contentWindow) return
   if (event.data === 'sbot:desktop-settings-ready') {
     clearTimeout(loadTimeout)
     status.value = 'ready'
@@ -47,9 +53,11 @@ function onMessage(event: MessageEvent) {
 
 onMounted(() => {
   window.addEventListener('message', onMessage)
-  waitForPage()
+  void retry()
 })
-watch(url, waitForPage)
+watch(url, target => {
+  if (target) waitForPage()
+})
 onUnmounted(() => {
   window.removeEventListener('message', onMessage)
   clearTimeout(loadTimeout)
@@ -59,7 +67,7 @@ onUnmounted(() => {
 <template>
   <iframe
     v-show="status === 'ready'"
-    :key="attempt"
+    v-if="url"
     ref="frame"
     class="admin-frame"
     :src="url.href"

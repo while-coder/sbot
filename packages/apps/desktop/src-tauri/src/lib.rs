@@ -70,12 +70,16 @@ fn open_directory(app: &tauri::AppHandle, dir: std::path::PathBuf) -> Result<(),
         .map_err(|e| e.to_string())
 }
 
-fn open_admin_ui_impl(app: &tauri::AppHandle) -> Result<(), String> {
-    let info = backend::get_backend_info(&app);
-    let port = info.port.ok_or_else(|| {
-        // 服务没起来（启动失败/仍在启动）：给出用户能懂的原因
-        if info.phase == "failed" { info.message.clone() } else { "sbot 服务尚未就绪，请稍后再试".into() }
-    })?;
+#[tauri::command]
+async fn ensure_backend(app: tauri::AppHandle) -> Result<u16, String> {
+    tauri::async_runtime::spawn_blocking(move || backend::ensure_ready(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn open_admin_ui(app: tauri::AppHandle) -> Result<(), String> {
+    let port = ensure_backend(app.clone()).await?;
     let url = format!("http://127.0.0.1:{port}/webui/");
     app.opener()
         .open_url(url, None::<&str>)
@@ -108,11 +112,6 @@ fn desktop_update_enabled(app: tauri::AppHandle) -> bool {
             .and_then(|config| config.get("pubkey"))
             .and_then(serde_json::Value::as_str)
             .is_some_and(|key| !key.trim().is_empty())
-}
-
-#[tauri::command]
-fn open_admin_ui(app: tauri::AppHandle) -> Result<(), String> {
-    open_admin_ui_impl(&app)
 }
 
 // ── 原生菜单 ──
@@ -301,9 +300,12 @@ fn handle_menu_event(app: &tauri::AppHandle, event: tauri::menu::MenuEvent) {
             }
         }
         "menu.admin" => {
-            if let Err(e) = open_admin_ui_impl(app) {
-                notify_error(app, &e);
-            }
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = open_admin_ui(app.clone()).await {
+                    notify_error(&app, &e);
+                }
+            });
         }
         #[cfg(debug_assertions)]
         "menu.devtools" => {
@@ -362,6 +364,7 @@ pub fn run() {
             get_backend_info,
             open_log_dir,
             open_desktop_log_dir,
+            ensure_backend,
             open_admin_ui,
             desktop_update_enabled,
         ])

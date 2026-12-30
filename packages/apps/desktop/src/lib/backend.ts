@@ -26,9 +26,9 @@ export const backend = reactive<BackendInfo>({
 function applyStatus(p: Partial<BackendInfo> | null | undefined): void {
   if (!p) return
   if (p.phase) backend.phase = p.phase
-  if (p.port != null) backend.port = p.port
+  if (p.port !== undefined) backend.port = p.port
   if (p.owned !== undefined) backend.owned = p.owned
-  if (p.baseUrl) backend.baseUrl = p.baseUrl
+  if (p.baseUrl !== undefined) backend.baseUrl = p.baseUrl
   if (p.message !== undefined) backend.message = p.message
   if (p.log !== undefined) backend.log = p.log
 }
