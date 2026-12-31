@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { FeishuConfigStore } from './FeishuConfigStore';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export const feishuPath = '/api/feishu';
+export const feishuPath = '/api/feishu/:channelId';
 
 const apiOrigin = 'https://open.feishu.cn';
 const accountsOrigin = 'https://accounts.feishu.cn';
@@ -11,6 +12,7 @@ const userSend = ['im:message', 'im:message.send_as_user'];
 const botSend = ['im:message:send_as_bot'];
 const details = {
     get_group: ['im:chat:read'],
+    get_group_members: ['im:chat.members:read'],
     get_user: ['contact:contact.base:readonly', 'contact:user.base:readonly'],
     user_email: ['contact:user.email:readonly'],
     user_employee: ['contact:user.employee:readonly'],
@@ -170,6 +172,7 @@ function grantAlive(tokens: Tokens) {
 
 export class FeishuUserService {
     private session?: Session;
+    private generation = 0;
 
     constructor(private readonly store?: FeishuConfigStore) {}
 
@@ -220,6 +223,7 @@ export class FeishuUserService {
     }
 
     async configure(clientId: string, secret?: string) {
+        const generation = this.generation;
         const previous = this.load();
         const clientSecret = secret || (previous?.app.clientId === clientId ? previous.app.clientSecret : undefined);
         if (!clientSecret) throw new FeishuError('Enter the Feishu App Secret');
@@ -231,7 +235,7 @@ export class FeishuUserService {
             features: { app: [], user: [], refresh: false },
         };
         await this.tenantToken(session);
-        if (previous !== this.session) throw new FeishuError('Feishu configuration changed', 409);
+        if (generation !== this.generation || previous !== this.session) throw new FeishuError('Feishu configuration changed', 409);
         this.save(session);
         return this.status();
     }
@@ -386,6 +390,7 @@ export class FeishuUserService {
     }
 
     clear() {
+        this.generation++;
         this.store?.remove();
         this.session?.flow?.controller.abort();
         delete this.session;
@@ -458,6 +463,19 @@ export class FeishuUserService {
                 }
                 return profile;
             },
+            getGroupMembers: async (identity: Identity, chatId: string, pageToken?: string, signal?: AbortSignal) => {
+                const headers = await access(identity, 'get_group_members', signal);
+                const url = new URL(`/open-apis/im/v1/chats/${encodeURIComponent(chatId)}/members`, apiOrigin);
+                url.searchParams.set('member_id_type', 'open_id');
+                url.searchParams.set('page_size', '50');
+                if (pageToken) url.searchParams.set('page_token', pageToken);
+                const { data } = await call(url.href, 'get group members', { headers, signal });
+                check(identity, 'get_group_members', signal);
+                const items = (data?.items ?? []).map((member: { member_id: string; name?: string }) => ({
+                    remoteId: member.member_id, recipientType: 'open_id', name: member.name ?? '',
+                }));
+                return { items, nextPageToken: data?.has_more ? data.page_token : undefined };
+            },
             getGroup: async (identity: Identity, chatId: string, signal?: AbortSignal) => {
                 const headers = await access(identity, 'get_group', signal);
                 const url = `${apiOrigin}/open-apis/im/v1/chats/${encodeURIComponent(chatId)}?user_id_type=open_id`;
@@ -521,7 +539,7 @@ export class FeishuUserService {
         url.searchParams.set('query', query);
         if (pageToken) url.searchParams.set('page_token', pageToken);
         const { data } = await call(url.href, 'user search', { headers, signal });
-        const users = (Array.isArray(data?.users) ? data.users : []).flatMap((item: any) =>
+        const users: { openId: string; name: string }[] = (Array.isArray(data?.users) ? data.users : []).flatMap((item: any) =>
             typeof item?.open_id === 'string' && /^ou_[\w-]+$/.test(item.open_id)
                 ? [{ openId: item.open_id as string, name: typeof item.name === 'string' ? item.name : '' }] : []);
         return { users, nextPageToken: data?.has_more ? data.page_token : undefined };
@@ -540,7 +558,7 @@ export class FeishuUserService {
             }),
             signal,
         });
-        const chats = (Array.isArray(data?.items) ? data.items : []).flatMap((item: any) => {
+        const chats: { chatId: string; name: string; external: boolean }[] = (Array.isArray(data?.items) ? data.items : []).flatMap((item: any) => {
             const chat = item?.meta_data;
             if (typeof chat?.chat_id !== 'string' || !/^oc_[\w-]{1,128}$/.test(chat.chat_id)) return [];
             return [{ chatId: chat.chat_id as string, name: typeof chat.name === 'string' ? chat.name : '', external: chat.external === true }];
@@ -579,5 +597,26 @@ export class FeishuUserService {
     }
 }
 
-export const feishuUserService = new FeishuUserService(new FeishuConfigStore(path.join(homedir(), '.sbot', 'feishu')));
+export class FeishuAccounts {
+    private readonly services = new Map<string, FeishuUserService>();
+
+    constructor(private readonly root: string) {}
+
+    get(channelId: string) {
+        let service = this.services.get(channelId);
+        if (!service) {
+            const directory = createHash('sha256').update(channelId).digest('hex');
+            service = new FeishuUserService(new FeishuConfigStore(path.join(this.root, directory)));
+            this.services.set(channelId, service);
+        }
+        return service;
+    }
+
+    remove(channelId: string) {
+        this.get(channelId).clear();
+        this.services.delete(channelId);
+    }
+}
+
+export const feishuAccounts = new FeishuAccounts(path.join(homedir(), '.sbot', 'feishu', 'channels'));
 export type FeishuChatAccount = NonNullable<ReturnType<FeishuUserService['bindChat']>>;

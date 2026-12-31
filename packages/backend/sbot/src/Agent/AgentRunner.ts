@@ -28,7 +28,6 @@ import { agendaServicePool } from "../Agenda";
 import { memoryServicePool } from "../Memory/MemoryServicePool";
 import { createChannelFiles } from "../Channel/ChannelFiles";
 import { createChannelTool } from "../Channel/ChannelTool";
-import { createFeishuTools } from "../Feishu/FeishuTools";
 
 export interface AgentRunOptions {
     /** 用户输入的消息 */
@@ -161,28 +160,19 @@ export class AgentRunner {
                 const attachmentDir = config.getSaverThreadDir(saverId, threadId);
                 const files = createChannelFiles(workPath, attachmentDir, saverHandle.saver);
                 const channel = createChannelTool(turn.messaging, turn.connection, files);
-                const feishu = turn.account && createFeishuTools(
-                    turn.account, workPath, attachmentDir, saverHandle.saver, turn.connection,
-                );
-                const tools = [channel.tool, ...(feishu?.tools ?? [])];
-                const enabled = whitelist ? tools.filter(tool => whitelist.includes(tool.name)) : tools;
-                if (enabled.length) {
-                    const user = turn.account?.account;
-                    if (user) {
-                        const info = JSON.stringify({ name: user.name, open_id: user.openId }).replaceAll('<', '\\u003c');
-                        dynamicPrompts.push(`<current-feishu-user>${info}</current-feishu-user>`);
+                if (!whitelist || whitelist.includes(channel.tool.name)) {
+                    if (turn.messaging.identities.length) {
+                        const info = JSON.stringify(turn.messaging.identities).replaceAll('<', '\\u003c');
+                        dynamicPrompts.push(`<channel-identities>${info}</channel-identities>`);
                     }
-                    turnTools = [...(agentTools ?? []), ...enabled];
-                    const names = new Set(enabled.map(tool => tool.name));
+                    turnTools = [...(agentTools ?? []), channel.tool];
                     turnCallbacks = {
                         ...callbacks,
                         async executeTool(call, toolSignal) {
-                            if (names.has(call.name)) {
+                            if (call.name === channel.tool.name) {
                                 let preview;
                                 try {
-                                    preview = call.name === channel.tool.name
-                                        ? await channel.approvalPreview(call)
-                                        : await feishu?.approvalPreview(call);
+                                    preview = await channel.approvalPreview(call);
                                 } catch {
                                     return ToolApproval.Deny;
                                 }

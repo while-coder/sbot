@@ -1,7 +1,7 @@
 export { ChannelSessionHandler, ToolCallStatus } from './ChannelSessionHandler';
 export {
   ChannelPlugin, ChannelPluginContext, ChannelMessageArgs, InitSessionContext, ChannelSessionInfo,
-  IChannelService, ChannelDirectory, ChannelSearchResult, ChannelPersonalAccount, PersonalAccountResolver, ProcessAIHandler,
+  IChannelService, ChannelDirectory, ChannelSearchResult, ChannelAccount, ChannelAccounts, ChannelAccountResolver, ProcessAIHandler,
   ChannelCapability,
   ConfigFieldType, ConfigField,
   defineChannelPlugin,

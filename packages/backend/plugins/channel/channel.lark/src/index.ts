@@ -5,6 +5,5 @@ export { ToolCallStatus } from 'channel.base';
 export { larkPlugin } from './plugin';
 export type { ChannelPlugin } from 'channel.base';
 export { FeishuConfigStore } from './FeishuConfigStore';
-export { FeishuError, FeishuUserService, feishuUserService, feishuPath, validateFeishuConfigOrigin, appLookupField,
-  type Action, type Identity, type FeishuChatAccount } from './FeishuUserService';
-export { destination, searchByIdentity, searchLimit } from './FeishuDirectory';
+export { FeishuError, FeishuUserService, FeishuAccounts, feishuAccounts, feishuPath, validateFeishuConfigOrigin,
+  type Action } from './FeishuUserService';

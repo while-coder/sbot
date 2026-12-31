@@ -5,7 +5,7 @@ import { SButton, SCard } from '@qingfeng346/ui-kit'
 
 const roles = ['app', 'user'] as const
 const userFields = ['user_email', 'user_employee', 'user_phone'] as const
-const actions = ['chats', 'users', 'get_group', 'get_user', ...userFields, 'text', 'file'] as const
+const actions = ['chats', 'users', 'get_group', 'get_group_members', 'get_user', ...userFields, 'text', 'file'] as const
 type Role = typeof roles[number]
 type Action = typeof actions[number]
 type Features = Record<Role, Action[]> & { refresh: boolean }
@@ -20,7 +20,8 @@ type Status = {
 
 const { t } = useI18n()
 const status = ref<Status>()
-const props = defineProps<{ appId: string; appSecret: string }>()
+const props = defineProps<{ channelId: string; appId: string; configureOnMount: boolean }>()
+const emit = defineEmits<{ configured: [] }>()
 const matches = computed(() => !!status.value?.appId && status.value.appId === props.appId.trim())
 const editingPermissions = ref(false)
 const hasPermissions = computed(() => !!(status.value?.features.app.length || status.value?.features.user.length))
@@ -52,7 +53,7 @@ watch(() => features.value.user.length, count => {
 async function request<T>(suffix = '', method = 'GET', body?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { 'X-Requested-With': 'sbot-admin' }
   if (body) headers['Content-Type'] = 'application/json'
-  const response = await fetch(`/api/feishu${suffix}`, {
+  const response = await fetch(`/api/feishu/${encodeURIComponent(props.channelId)}${suffix}`, {
     method,
     headers,
     signal,
@@ -76,8 +77,14 @@ async function run(action: () => Promise<void>) {
 }
 
 onMounted(() => run(async () => {
+  const configure = props.configureOnMount
+  emit('configured')
   status.value = await request<Status>()
   resetForm()
+  if (configure && !status.value.appId) {
+    status.value = await request<Status>('', 'PUT')
+    resetForm()
+  }
 }))
 
 watch([busy, () => matches.value && status.value?.authorization?.url], ([inProgress, url], _previous, onCleanup) => {
@@ -105,7 +112,7 @@ watch([busy, () => matches.value && status.value?.authorization?.url], ([inProgr
 
 function configure() {
   return run(async () => {
-    status.value = await request<Status>('', 'PUT', { appId: props.appId.trim(), appSecret: props.appSecret.trim() })
+    status.value = await request<Status>('', 'PUT')
     resetForm()
   })
 }
@@ -150,10 +157,10 @@ function disconnect(clear: boolean) {
       <p class="hint">{{ t('feishu.session_hint') }}</p>
       <div v-if="status" class="actions">
         <span v-if="status.appId">App ID {{ status.appId }}</span>
-        <SButton v-if="!matches" type="outline" :disabled="busy || !appId.trim() || !appSecret.trim()" @click="configure">
+        <SButton v-if="!matches" type="outline" :disabled="busy || !appId.trim()" @click="configure">
           {{ t(status.appId ? 'feishu.replace_app' : 'feishu.use_app') }}
         </SButton>
-        <SButton v-else type="outline" :disabled="busy || !appSecret.trim() || !!status.authorization" @click="configure">{{ t('feishu.save_app') }}</SButton>
+        <SButton v-else type="outline" :disabled="busy || !!status.authorization" @click="configure">{{ t('feishu.save_app') }}</SButton>
         <SButton v-if="status.appId" type="outline" :disabled="busy" @click="disconnect(true)">{{ t('feishu.clear') }}</SButton>
       </div>
     </SCard>

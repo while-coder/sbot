@@ -16,23 +16,35 @@ export enum ChannelCapability {
 export interface ChannelSearchResult {
   /** Native destination ID, matching InitSessionContext.sessionId for saved sessions. */
   remoteId: string;
+  /** Platform-specific identifier namespace, independent of the sender identity. */
+  recipientType?: string;
   name: string;
+  kind?: 'group' | 'user';
+  external?: boolean;
 }
 
 export interface ChannelDirectory {
+  getGroupMembers?(remoteId: string, pageToken: string | undefined, signal: AbortSignal, recipientType?: string): Promise<{
+    items: ChannelSearchResult[];
+    nextPageToken?: string;
+  }>;
+  getUser?(remoteId: string, signal: AbortSignal, recipientType?: string): Promise<Record<string, unknown>>;
+  getGroup?(remoteId: string, signal: AbortSignal, recipientType?: string): Promise<Record<string, unknown>>;
   /** Optional remote lookup. Missing implementations contribute no results. */
   searchSessions?(query: string, signal: AbortSignal, warn: (message: string) => void): Promise<ChannelSearchResult[]>;
 }
 
-/** Caller-scoped personal identity. Never store its grant on a shared bot service. */
-export interface ChannelPersonalAccount extends ChannelDirectory {
+/** Caller-scoped channel or personal identity. Never store its grant on a shared bot service. */
+export interface ChannelAccount extends ChannelDirectory {
   label: string;
-  accepts(remoteId: string): boolean;
-  sendText?(id: string, text: string, signal: AbortSignal): Promise<unknown>;
-  sendFile?(id: string, file: { buffer: Buffer; originalname: string }, signal: AbortSignal): Promise<unknown>;
+  self?: { name: string; remoteId: string };
+  accepts(remoteId: string, recipientType?: string): boolean;
+  sendText?(id: string, text: string, signal: AbortSignal, recipientType?: string): Promise<unknown>;
+  sendFile?(id: string, file: { buffer: Buffer; originalname: string }, signal: AbortSignal, recipientType?: string): Promise<unknown>;
 }
 
-export type PersonalAccountResolver = (config: Record<string, any>) => ChannelPersonalAccount | undefined;
+export type ChannelAccounts = Partial<Record<'channel' | 'user', ChannelAccount>>;
+export type ChannelAccountResolver = (config: Record<string, any>) => ChannelAccounts | undefined;
 
 export interface IChannelService extends ChannelDirectory {
   createSessionHandler(session: SessionService): ChannelSessionHandler;
@@ -42,8 +54,8 @@ export interface IChannelService extends ChannelDirectory {
    * can advertise real capabilities and avoid silent no-ops.
    * `userId` in *ToUser variants is the channel-native id (e.g. open_id, qq, userid).
    */
-  sendTextToSession?(sessionId: string, text: string): Promise<void>;
-  sendFileToSession?(sessionId: string, file: string | Buffer, fileName?: string): Promise<void>;
+  sendTextToSession?(sessionId: string, text: string, recipientType?: string): Promise<void>;
+  sendFileToSession?(sessionId: string, file: string | Buffer, fileName?: string, recipientType?: string): Promise<void>;
   sendTextToUser?(userId: string, text: string): Promise<void>;
   sendFileToUser?(userId: string, file: string | Buffer, fileName?: string): Promise<void>;
   dispose(): void;
@@ -116,8 +128,10 @@ export interface ChannelPlugin {
   getQRCode?(key: string, params?: any): Promise<{ url: string; type: 'image' | 'link' }>;
   /** Long-poll until QR scan completes for the given config key. Returns credentials object, or null if expired. */
   awaitQRResult?(key: string): Promise<Record<string, any> | null>;
-  /** Snapshot authorized accounts once per messaging caller, then select by channel configuration. */
-  bindPersonal?(): PersonalAccountResolver | undefined;
+  /** Resolve a native ID type when omitted, or interpret an explicitly supplied type. */
+  resolveRecipientType?(remoteId: string, recipientType?: string): string | undefined;
+  /** Bind the available identities for this channel and caller. */
+  bindAccounts?(channelId: string): ChannelAccountResolver | undefined;
   init(ctx: ChannelPluginContext): Promise<IChannelService | undefined>;
   dispose?(): Promise<void>;
 }

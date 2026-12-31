@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 
 // Local credentials must not be implicitly shared with LAN or cross-site clients.
-export function canAccessLocalFeishu(req: IncomingMessage) {
+export function canAccessLocalTools(req: IncomingMessage) {
     const peer = req.socket.remoteAddress;
     if (peer !== '::1' && peer !== '127.0.0.1' && peer !== '::ffff:127.0.0.1') return false;
     if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host ?? '')) return false;

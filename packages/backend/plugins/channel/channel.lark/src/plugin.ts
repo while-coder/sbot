@@ -1,4 +1,4 @@
-import { bindFeishuPersonal } from './FeishuDirectory';
+import { bindFeishuAccounts, resolveFeishuRecipientType } from './FeishuDirectory';
 import {
   defineChannelPlugin, ChannelPluginContext, IChannelService, ConfigFieldType,
   type MessageContent,
@@ -24,7 +24,8 @@ const LARK_CHANNEL_PROMPT = `<channel-info name="lark">
 
 export const larkPlugin = defineChannelPlugin({
   type: "lark",
-  bindPersonal: bindFeishuPersonal,
+  bindAccounts: bindFeishuAccounts,
+  resolveRecipientType: resolveFeishuRecipientType,
   label: "飞书 / Lark",
   channelPrompt: LARK_CHANNEL_PROMPT,
 

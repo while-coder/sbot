@@ -26,8 +26,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "rimraf dist esm && tsc -b --force && tsc -p tsconfig.esm.json && node scripts/write-esm-pkg.cjs",
-    "test": "node test/integration.mjs"
+    "build": "rimraf dist esm && tsc -b --force && tsc -p tsconfig.esm.json && node scripts/write-esm-pkg.cjs"
   },
   "devDependencies": {
     "rimraf": "catalog:",

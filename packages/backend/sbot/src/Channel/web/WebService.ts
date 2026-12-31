@@ -11,9 +11,8 @@ import { sessionManager, type LocalWebTurn } from "../../Session/SessionManager"
 import { SaverPool } from "../../Agent/SaverPool";
 import { LoggerService } from "../../Core/LoggerService";
 import { WebSocketSessionHandler } from "./WebSocketSessionHandler";
-import { feishuUserService } from "channel.lark";
 import { channelManager } from "../ChannelManager";
-import { canAccessLocalFeishu } from "../../Feishu/FeishuAccess";
+import { canAccessLocalTools } from "../LocalAccess";
 
 const logger = LoggerService.getLogger("WebService.ts");
 
@@ -59,7 +58,7 @@ export class WebService implements IChannelService {
         });
         wss.on('connection', (ws, req: http.IncomingMessage) => {
             const connection = new AbortController();
-            const allowLocalTools = canAccessLocalFeishu(req);
+            const allowLocalTools = canAccessLocalTools(req);
             this.wsClients.add(ws);
             const peer = `${req?.socket?.remoteAddress}:${req?.socket?.remotePort}`;
             logger.info(`ws connected: peer=${peer} clients=${this.wsClients.size}`);
@@ -76,10 +75,8 @@ export class WebService implements IChannelService {
                     const { session, profileId, channelSessionId } = await this.resolveIncomingSession(msg);
                     const bindLocalTools = (): LocalWebTurn | undefined => {
                         if (!allowLocalTools || connection.signal.aborted) return;
-                        const account = feishuUserService.bindChat();
                         return {
                             messaging: channelManager.createMessaging(),
-                            account,
                             connection: connection.signal,
                             approve: (session, call, timeoutMs, signal) => this.approveLocalTool(
                                 ws, profileId, session, call, timeoutMs,

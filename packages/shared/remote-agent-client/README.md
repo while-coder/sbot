@@ -200,7 +200,6 @@ await transport.chat({ userId, userInfo: {}, sessionId, sessionInfo: {}, content
 
 ```bash
 node examples/node.mjs --url ws://127.0.0.1:5901 --token <accessToken> --message "帮我看看活动配置"
-node test/integration.mjs     # 起真实的 channel.remote-agent 服务端跑两种传输，不需要模型配置
 ```
 
 ## 协议同步

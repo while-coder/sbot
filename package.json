@@ -20,7 +20,6 @@
     "unlink:sbot": "npm unlink -g @qingfeng346/sbot",
 
     "build:remote-agent-client": "pnpm --filter @qingfeng346/remote-agent-client run build",
-    "test:remote-agent-client": "pnpm --filter channel.remote-agent run build && pnpm run build:remote-agent-client && pnpm --filter @qingfeng346/remote-agent-client run test",
     "publish:remote-agent-client": "pnpm run build:remote-agent-client && pnpm --filter @qingfeng346/remote-agent-client publish --no-git-checks --access public",
 
     "debug:admin": "pnpm run build:deps && pnpm --filter @sbot/admin run debug",

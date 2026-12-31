@@ -410,6 +410,15 @@ const emptyChannelForm = (type = ''): ChannelConfig => ({
   mergeWindow: 0,
 })
 const form = ref(emptyChannelForm())
+const configureOnSave = ref(false)
+const savedFeishuId = computed(() => {
+  const id = editingId.value
+  const saved = id && channels.value[id]?.config
+  const current = form.value.config
+  if (saved && (saved.domain || 'feishu') === 'feishu' &&
+      saved.appId === current.appId?.trim() && saved.appSecret === current.appSecret?.trim()) return id
+  return null
+})
 const isWebForm = computed(() => form.value.type === WEB_CHANNEL_TYPE)
 
 const channelDataConfig = computed<DataConfigValue>({
@@ -619,6 +628,7 @@ async function openAdd() {
       return
     }
   }
+  configureOnSave.value = false
   editingId.value = null
   clearActionState()
   const defaultType = plugins.value.find(p => !p.builtin)?.type || ''
@@ -632,6 +642,7 @@ async function openAdd() {
 
 function openEdit(id: string) {
   const c = channels.value[id]
+  configureOnSave.value = false
   editingId.value = id
   clearActionState()
   form.value = { name: c.name, type: c.type, config: { ...c.config }, agent: c.agent, saver: c.saver, workPath: c.workPath || '', streamVerbose: !!c.streamVerbose, autoApproveAllTools: !!c.autoApproveAllTools, disableWorkspaceContext: !!c.disableWorkspaceContext, disableWorkspaceSkills: !!c.disableWorkspaceSkills, disableWorkspaceMcp: !!c.disableWorkspaceMcp, approvalTimeout: c.approvalTimeout ?? 0, approvalTimeoutValue: c.approvalTimeoutValue ?? ApprovalTimeoutValue.Deny, askTimeout: c.askTimeout ?? 0, askTimeoutMessage: c.askTimeoutMessage || '', intentFilterMode: c.intentFilterMode ?? IntentFilterMode.Auto, intentModel: c.intentModel || '', intentPrompt: c.intentPrompt || '', intentThreshold: c.intentThreshold ?? 0.7, mergeWindow: c.mergeWindow || 0, memory: c.memory ?? store.settings.channelDefaults?.memory, agenda: c.agenda ?? store.settings.channelDefaults?.agenda }
@@ -642,7 +653,7 @@ function openEdit(id: string) {
   showModal.value = true
 }
 
-async function save() {
+async function save(configureAccount = false) {
   if (!form.value.name.trim()) { toast.show('error', t('common.name_required')); return }
   if (!form.value.agent) { toast.show('error', t('channels.select_agent')); return }
   if (!form.value.saver) { toast.show('error', t('channels.select_saver')); return }
@@ -697,10 +708,12 @@ async function save() {
         if (!store.settings.channels) store.settings.channels = {}
         const { id: _id, ...channel } = res.data
         store.settings.channels[id] = channel
+        if (configureAccount) editingId.value = id
       }
     }
     toast.show('success', t('common.saved'))
-    showModal.value = false
+    configureOnSave.value = configureAccount
+    if (!configureAccount) showModal.value = false
   } catch (e: any) {
     toast.show('error', e.message)
   }
@@ -908,11 +921,21 @@ async function refresh() {
             </template>
           </SFormSection>
 
-          <FeishuAccount
-            v-if="showModal && form.type === 'lark' && (form.config.domain || 'feishu') === 'feishu'"
-            :app-id="form.config.appId || ''"
-            :app-secret="form.config.appSecret || ''"
-          />
+          <template v-if="form.type === 'lark' && (form.config.domain || 'feishu') === 'feishu'">
+            <FeishuAccount
+              v-if="savedFeishuId"
+              :key="savedFeishuId"
+              :channel-id="savedFeishuId"
+              :app-id="form.config.appId || ''"
+              :configure-on-mount="configureOnSave"
+              @configured="configureOnSave = false"
+            />
+            <SFormSection v-else :title="t('nav.feishu')">
+              <SButton type="outline" :disabled="!form.config.appId || !form.config.appSecret" @click="save(true)">
+                {{ t('feishu.save_and_configure') }}
+              </SButton>
+            </SFormSection>
+          </template>
 
           <SessionDataConfigEditor
             v-model="channelDataConfig"
@@ -955,7 +978,7 @@ async function refresh() {
         </div>
         <div class="drawer-footer">
           <SButton type="outline" @click="showModal = false">{{ t('common.cancel') }}</SButton>
-          <SButton type="primary" @click="save">{{ t('common.save') }}</SButton>
+          <SButton type="primary" @click="save()">{{ t('common.save') }}</SButton>
         </div>
       </div>
     </Transition>

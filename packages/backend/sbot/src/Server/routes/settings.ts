@@ -1,3 +1,4 @@
+import { feishuAccounts } from 'channel.lark';
 import express from 'express';
 import { randomUUID } from 'crypto';
 import { setMaxImageSize, ModelServiceFactory, type ModelConfig } from 'scorpio.ai';
@@ -131,6 +132,7 @@ export class SettingsRoutes {
             checkOnDelete: true,
             beforeDelete: (id) => { if (id === WEB_CHANNEL_ID) throwBad('Cannot delete built-in web channel'); },
             afterDelete: async (id) => {
+                feishuAccounts.remove(id);
                 await channelDataService.deleteChannel(id);
                 channelManager.reloadChannel(id);
             },
