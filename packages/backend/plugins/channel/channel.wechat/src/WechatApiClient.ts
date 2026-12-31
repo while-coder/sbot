@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type {
-  GetUpdatesResp, SendMessageReq,
+  GetUpdatesResp, SendMessageReq, SendMessageResp,
   WechatCredentials, QRCodeResponse, QRStatusResponse,
   GetUploadUrlReq, GetUploadUrlResp,
 } from "./types";
@@ -124,10 +124,25 @@ export class WechatApiClient {
   }
 
   async sendMessage(req: SendMessageReq): Promise<void> {
-    await this.post("ilink/bot/sendmessage", {
+    const raw = await this.post("ilink/bot/sendmessage", {
       ...req,
       base_info: { channel_version: CHANNEL_VERSION },
     }, API_TIMEOUT_MS);
+    let response: SendMessageResp;
+    try {
+      response = JSON.parse(raw);
+    } catch {
+      throw new Error("微信发送结果未知：接口未返回有效 JSON，请核对微信会话后再试");
+    }
+    if (response?.ret || response?.errcode) {
+      const { ret, errcode, errmsg } = response;
+      const hint = ret === -2 || errcode === -2
+        ? "。请先在微信中给 ClawBot 发一条新消息，再重新发送" : "";
+      throw new Error(`微信拒绝发送 (ret=${ret ?? "-"}, errcode=${errcode ?? "-"}) ${errmsg ?? ""}${hint}`);
+    }
+    if (response?.ret !== 0 && response?.errcode !== 0 && !response?.message_id) {
+      throw new Error("微信发送结果未知：未收到成功状态或消息 ID，请核对微信会话后再试");
+    }
   }
 
   async getUploadUrl(req: GetUploadUrlReq): Promise<GetUploadUrlResp> {

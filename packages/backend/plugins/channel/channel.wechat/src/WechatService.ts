@@ -40,6 +40,7 @@ export class WechatService implements IChannelService {
   private _lastMessageId = 0;
   private _contextTokens = new Map<string, string>();
   private _botId: string;
+  private readonly contextKey: Buffer;
 
   constructor(options: WechatServiceOptions) {
     this.api = new WechatApiClient(options.credentials);
@@ -47,6 +48,7 @@ export class WechatService implements IChannelService {
     this.filterEvent = options.filterEvent;
     this.onReceiveMessage = options.onReceiveMessage;
     this._botId = options.credentials.botId;
+    this.contextKey = crypto.createHash("sha256").update(options.credentials.botToken).digest();
   }
 
   createSessionHandler(session: SessionService): ChannelSessionHandler {
@@ -70,10 +72,44 @@ export class WechatService implements IChannelService {
     return this._contextTokens.get(`${this._botId}:${userId}`);
   }
 
+  // Session metadata is visible to the admin API. Bind the encrypted token to this bot and peer.
+  sessionMetadata(userId: string) {
+    const token = this.getContextToken(userId);
+    if (!token) return undefined;
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", this.contextKey, iv);
+    cipher.setAAD(Buffer.from(`${this._botId}:${userId}`));
+    const data = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
+    return { wechatContext: Buffer.concat([iv, cipher.getAuthTag(), data]).toString("base64") };
+  }
+
+  restoreSessions(metadata: Record<string, Record<string, any>>) {
+    for (const [userId, session] of Object.entries(metadata)) {
+      if (!session.wechatContext) continue;
+      const key = `${this._botId}:${userId}`;
+      try {
+        const data = Buffer.from(session.wechatContext, "base64");
+        const decipher = crypto.createDecipheriv("aes-256-gcm", this.contextKey, data.subarray(0, 12));
+        decipher.setAAD(Buffer.from(key));
+        decipher.setAuthTag(data.subarray(12, 28));
+        const token = Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]);
+        this._contextTokens.set(key, token.toString("utf8"));
+      } catch {
+        this.logger?.warn("微信会话上下文无法恢复，请在微信中给 ClawBot 发一条新消息");
+      }
+    }
+  }
+
+  private requireContext(userId: string) {
+    const token = this.getContextToken(userId);
+    if (!token) throw new Error("缺少微信会话上下文，请先在微信中给 ClawBot 发一条新消息，再重新发送");
+    return token;
+  }
+
   // --- Send helpers ---
 
   async sendTextMessage(toUserId: string, text: string): Promise<void> {
-    const contextToken = this.getContextToken(toUserId);
+    const contextToken = this.requireContext(toUserId);
     await this.api.sendMessage({
       msg: {
         from_user_id: "",
@@ -88,6 +124,7 @@ export class WechatService implements IChannelService {
   }
 
   async sendFileMessage(toUserId: string, file: string | Buffer, fileName?: string): Promise<void> {
+    this.requireContext(toUserId);
     const fileBuffer = typeof file === "string" ? await fs.readFile(file) : file;
     fileName ??= typeof file === "string" ? path.basename(file) : undefined;
     if (!fileName) throw new Error("fileName is required when file is a Buffer");
@@ -130,7 +167,7 @@ export class WechatService implements IChannelService {
       encrypt_type: 1,
     };
 
-    const contextToken = this.getContextToken(toUserId);
+    const contextToken = this.requireContext(toUserId);
     await this.api.sendMessage({
       msg: {
         from_user_id: "",

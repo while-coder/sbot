@@ -119,6 +119,13 @@ export interface GetUpdatesResp {
   longpolling_timeout_ms?: number;
 }
 
+export interface SendMessageResp {
+  ret?: number;
+  errcode?: number;
+  errmsg?: string;
+  message_id?: string | number;
+}
+
 export interface SendMessageReq {
   msg?: WeixinMessage;
 }

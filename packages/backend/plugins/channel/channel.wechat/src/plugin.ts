@@ -106,12 +106,14 @@ export const wechatPlugin = defineChannelPlugin({
           userInfo: JSON.stringify({ userid: userId }),
           sessionId: args.sessionId,
           sessionName: args.sessionId,
+          metadata: service.sessionMetadata(userId),
         });
         await onReceiveMessage(session, query, { ...args, extraInfo: buildWechatExtraInfo(userId) });
       },
     });
 
     if (hasCredentials) {
+      service.restoreSessions(await ctx.loadSessionMetadata());
       service.connect();
     }
 
