@@ -7,7 +7,7 @@ import { channelPluginRegistry } from "./ChannelPluginRegistry";
 
 const logger = LoggerService.getLogger("PluginLoader.ts");
 
-const BUILTIN_PLUGINS = ["channel.lark", "channel.slack", "channel.wecom", "channel.wechat", "channel.onebot", "channel.xiaoai", "channel.dingtalk", "channel.qq", "channel.yuanbao", "channel.remote-agent"];
+const BUILTIN_PLUGINS = ["channel.lark", "channel.slack", "channel.wecom", "channel.wechat", "channel.onebot", "channel.xiaoai", "channel.dingtalk", "channel.qq", "channel.yuanbao", "channel.remote-agent", "notify.webhook"];
 
 function isChannelPlugin(obj: any): obj is ChannelPlugin {
   return (

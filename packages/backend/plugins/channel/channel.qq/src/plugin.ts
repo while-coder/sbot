@@ -21,6 +21,7 @@ const QQ_CHANNEL_PROMPT = `<channel-info name="qq">
 </channel-info>`;
 
 export const qqPlugin = defineChannelPlugin({
+  mode: "chat",
   type: 'qq',
   label: 'QQ',
   channelPrompt: QQ_CHANNEL_PROMPT,

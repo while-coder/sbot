@@ -256,8 +256,8 @@ export class SbotSessionManager extends SessionManager {
 
     createChannel(type: string, session: SessionService, channelId?: string): ChannelSessionHandler {
         const service = channelId ? channelManager.getService(channelId) : undefined;
-        if (!service) {
-            throw new Error(`Channel service "${channelId}" not found`);
+        if (!service?.createSessionHandler) {
+            throw new Error(`Chat service "${channelId}" not found`);
         }
         const sessionHandler = service.createSessionHandler(session);
         sessionHandler.setProcessAIHandler(processAIHandler);

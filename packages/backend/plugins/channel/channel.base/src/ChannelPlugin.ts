@@ -7,6 +7,8 @@ export { ConfigField, ConfigFieldType };
 
 /** Capability tokens advertised by a running IChannelService instance. Mirrors which optional send methods are implemented. */
 export enum ChannelCapability {
+  Chat     = 'chat',
+  Notify   = 'notify',
   Text     = 'text',
   File     = 'file',
   TextUser = 'text_user',
@@ -46,18 +48,21 @@ export interface ChannelAccount extends ChannelDirectory {
 export type ChannelAccounts = Partial<Record<'channel' | 'user', ChannelAccount>>;
 export type ChannelAccountResolver = (config: Record<string, any>) => ChannelAccounts | undefined;
 
-export interface IChannelService extends ChannelDirectory {
+export interface IChatService {
   createSessionHandler(session: SessionService): ChannelSessionHandler;
-  /**
-   * All four send methods are optional. Implement only what the underlying platform
-   * actually supports — leave the rest off so callers (e.g. channel_list_data, Tools)
-   * can advertise real capabilities and avoid silent no-ops.
-   * `userId` in *ToUser variants is the channel-native id (e.g. open_id, qq, userid).
-   */
+}
+
+/** Proactive delivery only. Replies tied to an incoming event stay in the chat handler. */
+export interface INotifyService extends ChannelDirectory {
+  /** A configured destination which does not require a saved chat session. */
+  readonly defaultTarget?: string;
   sendTextToSession?(sessionId: string, text: string, recipientType?: string): Promise<void>;
   sendFileToSession?(sessionId: string, file: string | Buffer, fileName?: string, recipientType?: string): Promise<void>;
   sendTextToUser?(userId: string, text: string): Promise<void>;
   sendFileToUser?(userId: string, file: string | Buffer, fileName?: string): Promise<void>;
+}
+
+export interface IChannelService extends Partial<IChatService>, INotifyService {
   dispose(): void;
 }
 
@@ -114,6 +119,7 @@ export type ProcessAIHandler = (
 export interface ChannelPlugin {
   /** 区分插件种类，供统一加载器分流。 */
   kind: "channel";
+  mode?: "chat" | "notify" | "both";
   type: string;
   label: string;
   configSchema: Record<string, ConfigField>;
@@ -141,5 +147,5 @@ export interface ChannelPlugin {
  * 类型上要求除 kind 外的所有字段，漏写/拼错照常报错。
  */
 export function defineChannelPlugin(plugin: Omit<ChannelPlugin, "kind">): ChannelPlugin {
-  return { ...plugin, kind: "channel" };
+  return { mode: "both", ...plugin, kind: "channel" };
 }

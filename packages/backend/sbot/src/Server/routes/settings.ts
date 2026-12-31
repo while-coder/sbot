@@ -137,7 +137,7 @@ export class SettingsRoutes {
                 channelManager.reloadChannel(id);
             },
             afterSave: (id) => channelManager.reloadChannel(id),
-            createDefaults: () => config.getChannelDefaults(),
+            createDefaults: body => channelManager.getPlugin(body.type)?.mode === 'notify' ? {} : config.getChannelDefaults(),
             createReturn: (id, body) => ({ id, ...body }),
             getSettings,
         });

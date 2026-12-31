@@ -17,6 +17,7 @@ const REMOTE_AGENT_CHANNEL_PROMPT = `<channel-info name="remote-agent">
 </channel-info>`;
 
 export const agentBridgePlugin = defineChannelPlugin({
+  mode: "chat",
   type: "remote-agent",
   label: "远程 Agent 客户端",
   channelPrompt: REMOTE_AGENT_CHANNEL_PROMPT,

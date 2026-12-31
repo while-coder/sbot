@@ -96,20 +96,6 @@ export class QqService implements IChannelService {
     return new QqSessionHandler(session, this);
   }
 
-  async sendTextToSession(sessionId: string, text: string): Promise<void> {
-    await this.sendMarkdownOrText(sessionId, text);
-  }
-
-  async sendTextToUser(userId: string, text: string): Promise<void> {
-    // QQ 官方 Bot API：仅能向最近发过消息的 user_openid 推送
-    const entry = this.sessions.get(`c2c:${userId}`);
-    if (!entry) {
-      this.logger?.warn(`QQ sendTextToUser: no c2c session for ${userId}`);
-      return;
-    }
-    await this.sendMarkdownOrText(`c2c:${userId}`, text);
-  }
-
   dispose(): void {
     this.stopping = true;
     this.clearHeartbeat();

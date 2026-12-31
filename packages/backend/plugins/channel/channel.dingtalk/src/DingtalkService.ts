@@ -102,18 +102,13 @@ export class DingtalkService implements IChannelService {
   async sendTextToSession(sessionId: string, text: string): Promise<void> {
     const entry = this.sessions.get(sessionId);
     if (!entry) {
-      this.logger?.warn(`Dingtalk sendTextToSession: unknown session ${sessionId}`);
-      return;
+      throw new Error(`Dingtalk sendTextToSession: unknown session ${sessionId}`);
     }
     const title = makeTitle(text);
-    try {
-      if (entry.conversationType === DingtalkConversationType.Group) {
-        await this.openApi.sendMarkdownToGroup(entry.conversationId, title, text);
-      } else {
-        await this.openApi.sendMarkdownToUser([entry.senderStaffId], title, text);
-      }
-    } catch (e: any) {
-      this.logger?.error(`Dingtalk sendTextToSession failed: ${e.message}`);
+    if (entry.conversationType === DingtalkConversationType.Group) {
+      await this.openApi.sendMarkdownToGroup(entry.conversationId, title, text);
+    } else {
+      await this.openApi.sendMarkdownToUser([entry.senderStaffId], title, text);
     }
   }
 
@@ -126,8 +121,7 @@ export class DingtalkService implements IChannelService {
   async sendFileToSession(sessionId: string, file: string | Buffer, fileName?: string): Promise<void> {
     const entry = this.sessions.get(sessionId);
     if (!entry) {
-      this.logger?.warn(`Dingtalk sendFileToSession: unknown session ${sessionId}`);
-      return;
+      throw new Error(`Dingtalk sendFileToSession: unknown session ${sessionId}`);
     }
     const name = resolveFileName(file, fileName);
     const mediaId = await this.openApi.uploadMedia(file, name, 'file');

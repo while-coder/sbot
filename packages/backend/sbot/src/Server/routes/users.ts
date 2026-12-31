@@ -54,6 +54,10 @@ export class UserRoutes {
         app.get('/api/channel-plugins', api(async () => {
             return channelManager.getPluginList();
         }));
+        app.post('/api/channels/:id/test-notification', api(async req => {
+            await channelManager.notify(req.params.id as string, 'sbot · Test notification');
+            return { submitted: true };
+        }));
         app.get('/api/channel-users', api(async req => {
             return channelDataService.listChannelUsers(req.query.channelId as string | undefined);
         }));

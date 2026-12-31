@@ -55,14 +55,6 @@ export class WechatService implements IChannelService {
     return new WechatSessionHandler(session, this);
   }
 
-  async sendTextToSession(sessionId: string, text: string): Promise<void> {
-    await this.sendTextMessage(sessionId, text);
-  }
-
-  async sendFileToSession(sessionId: string, file: string | Buffer, fileName?: string): Promise<void> {
-    await this.sendFileMessage(sessionId, file, fileName);
-  }
-
   dispose(): void {
     this._running = false;
     this._abortController?.abort();

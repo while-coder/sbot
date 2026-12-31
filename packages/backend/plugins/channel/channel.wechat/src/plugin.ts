@@ -34,6 +34,7 @@ const WECHAT_CHANNEL_PROMPT = `<channel-info name="wechat">
 </channel-info>`;
 
 export const wechatPlugin = defineChannelPlugin({
+  mode: "chat",
   type: "wechat",
   label: "微信",
   channelPrompt: WECHAT_CHANNEL_PROMPT,

@@ -52,8 +52,7 @@ export class XiaoaiService implements IChannelService {
   /** sessionId 就是音箱 deviceID；校验它属于本频道已启动的音箱，避免把库里的历史值当设备用 */
   async sendTextToSession(sessionId: string, text: string): Promise<void> {
     if (!this.poller?.hasDevice(sessionId)) {
-      this.logger?.warn(`XiaoAi sendTextToSession: unknown session ${sessionId}`);
-      return;
+      throw new Error(`XiaoAi sendTextToSession: unknown session ${sessionId}`);
     }
     await this.api.speak(sessionId, text, {
       chunkLimit: this.options.textChunkLimit,

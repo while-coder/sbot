@@ -7,6 +7,7 @@ packages:
   - packages/backend/plugins/*
   - packages/backend/plugins/agent/*
   - packages/backend/plugins/channel/*
+  - packages/backend/plugins/notify/*
   - packages/shared/*
 
 catalog:

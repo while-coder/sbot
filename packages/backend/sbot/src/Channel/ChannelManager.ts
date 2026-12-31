@@ -164,14 +164,12 @@ export class ChannelManager {
         return channelPluginRegistry.get(type);
     }
 
-    getPluginList(): Array<{ type: string; label: string; configSchema: Record<string, any>; builtin: boolean; tools?: { name: string; label: string }[] }> {
-        const list: Array<{ type: string; label: string; configSchema: Record<string, any>; builtin: boolean; tools?: { name: string; label: string }[] }> = [
-            { type: WEB_CHANNEL_TYPE, label: 'Web', configSchema: {}, builtin: true },
+    getPluginList() {
+        return [
+            { type: WEB_CHANNEL_TYPE, label: 'Web', configSchema: {}, builtin: true, mode: 'both' },
+            ...channelPluginRegistry.list().map(({ type, label, configSchema, tools, mode }) =>
+                ({ type, label, configSchema, tools, mode, builtin: false })),
         ];
-        for (const p of channelPluginRegistry.list()) {
-            list.push({ type: p.type, label: p.label, configSchema: p.configSchema, builtin: false, tools: p.tools });
-        }
-        return list;
     }
 
     async dispose(): Promise<void> {
@@ -207,6 +205,13 @@ export class ChannelManager {
     /** Keep personal authorization and discovered remote IDs scoped to one caller. */
     createMessaging() {
         return createChannelMessaging(this, this.sessionData ?? channelDataService);
+    }
+
+    /** Deliver to a configured endpoint without creating a chat session or binding personal accounts. */
+    async notify(channelId: string, text: string): Promise<void> {
+        const service = this.getService(channelId);
+        if (!service?.defaultTarget) throw new Error('Notification target unavailable');
+        await deliver(service, channelId, service.defaultTarget, { text });
     }
 
     sendTextToSession(dbSessionId: number, text: string): Promise<SendResult> {
@@ -266,6 +271,8 @@ export class ChannelManager {
         const service = this.services.get(channelId);
         if (!service) return [];
         const caps: ChannelCapability[] = [];
+        if (service.createSessionHandler) caps.push(ChannelCapability.Chat);
+        if (service.sendTextToSession || service.sendFileToSession) caps.push(ChannelCapability.Notify);
         if (service.sendTextToSession) caps.push(ChannelCapability.Text);
         if (service.sendFileToSession) caps.push(ChannelCapability.File);
         if (service.sendTextToUser)    caps.push(ChannelCapability.TextUser);
@@ -301,6 +308,9 @@ export interface ChannelRecipient {
 type SessionMessage = { text: string } | { file: { buffer: string | Buffer; originalname?: string } };
 
 async function deliver(service: IChannelService | undefined, channelId: string, remoteId: string, message: SessionMessage, recipientType?: string) {
+    if (service && !service.sendTextToSession && !service.sendFileToSession) {
+        throw new Error(`Channel ${channelId} supports chat replies only. Select a notification channel.`);
+    }
     if ('file' in message) {
         if (!service?.sendFileToSession) throw new Error(`channel ${channelId} does not support sendFileToSession`);
         await service.sendFileToSession(remoteId, message.file.buffer, message.file.originalname, recipientType);
@@ -343,7 +353,7 @@ function createChannelMessaging(channels: ChannelManager, data: SessionData) {
         const { channel: app, user } = accounts(channelId) ?? {};
         const current = channels.getService(channelId);
         return {
-            service: row || discovered.get(key(channelId, remoteId, recipientType)) === current ? current : undefined,
+            service: current?.defaultTarget === remoteId || row || discovered.get(key(channelId, remoteId, recipientType)) === current ? current : undefined,
             app: app?.accepts(remoteId, recipientType) ? app : undefined,
             user: user?.accepts(remoteId, recipientType) ? user : undefined,
         };
@@ -352,9 +362,14 @@ function createChannelMessaging(channels: ChannelManager, data: SessionData) {
     function describe(channelId: string, remoteId: string, recipientType?: string, row?: SessionTarget, available = routes(channelId, remoteId, recipientType, row)) {
         const channel = channels.getChannel(channelId);
         const { service, app, user } = available;
+        const capabilities: string[] = [];
+        if (service?.createSessionHandler) capabilities.push(ChannelCapability.Chat);
+        if (service?.sendTextToSession || app?.sendText || user?.sendText) capabilities.push(ChannelCapability.Notify);
+        if (service?.sendFileToSession || app?.sendFile || user?.sendFile) capabilities.push('send_file');
         return {
+            capabilities,
             sessionId: row?.id, remoteId, recipientType,
-            name: row?.sessionName || row?.autoSessionName || names.get(key(channelId, remoteId, recipientType)) || remoteId,
+            name: row?.sessionName || row?.autoSessionName || (service?.defaultTarget === remoteId && channel?.name) || names.get(key(channelId, remoteId, recipientType)) || remoteId,
             channelId, channel: channel?.name, platform: channel?.type,
             senders: [
                 ...(service?.sendTextToSession || app?.sendText ? ['channel'] : []),
@@ -384,9 +399,16 @@ function createChannelMessaging(channels: ChannelManager, data: SessionData) {
                 .some(value => String(value ?? '').toLowerCase().includes(query))) continue;
             matches.set(id, { channelId: row.channelId, remoteId: row.sessionId, recipientType, matchedBy: [] });
         }
+        const ids = input.channelId ? [input.channelId] : channels.getChannelIds();
+        for (const channelId of ids) {
+            const remoteId = channels.getService(channelId)?.defaultTarget;
+            const channel = channels.getChannel(channelId);
+            if (!remoteId || input.sender === 'user') continue;
+            if (query && ![channelId, channel?.name, channel?.type].some(value => value?.toLowerCase().includes(query))) continue;
+            matches.set(key(channelId, remoteId), { channelId, remoteId, matchedBy: ['channel'] });
+        }
         const warnings: string[] = [];
         if (keyword && !input.localOnly) {
-            const ids = input.channelId ? [input.channelId] : channels.getChannelIds();
             const lookups = new Map<ChannelDirectory, Promise<ChannelSearchResult[]>>();
             async function lookup(directory: ChannelDirectory, channelId: string, query: string) {
                 try {
@@ -435,7 +457,7 @@ function createChannelMessaging(channels: ChannelManager, data: SessionData) {
         if (input.sessionId != null && (!row || (input.channelId && input.channelId !== row.channelId)
             || (input.remoteId && input.remoteId !== row.sessionId))) throw new Error('Channel session not found');
         const channelId = row?.channelId ?? input.channelId;
-        const remoteId = row?.sessionId ?? input.remoteId;
+        const remoteId = row?.sessionId ?? input.remoteId ?? (channelId && channels.getService(channelId)?.defaultTarget);
         if (!channelId || !remoteId) throw new Error('Use a saved sessionId or an authorized channelId and remoteId');
         return { channelId, remoteId, recipientType: resolveType(channelId, remoteId, input.recipientType), row };
     }
@@ -464,28 +486,30 @@ function createChannelMessaging(channels: ChannelManager, data: SessionData) {
         const { channelId, remoteId, recipientType, row } = await locate(input);
         const available = routes(channelId, remoteId, recipientType, row ?? undefined);
         const { service, app, user } = available;
-        if (!row && !discovered.has(key(channelId, remoteId, recipientType)) && !user && !app) {
+        if (!service && !user && !app && !row) {
             throw new Error('Use a saved sessionId or an authorized channelId and remoteId');
         }
         const target = describe(channelId, remoteId, recipientType, row ?? undefined, available);
+        if (target.capabilities.includes(ChannelCapability.Chat) && !target.senders.length && !target.fileSenders.length) {
+            throw new Error('Chat replies only. Select a target with notify capability.');
+        }
         const sender = input.sender ?? 'channel';
         if (!(isFile ? target.fileSenders : target.senders).includes(sender)) throw new Error('Sender unavailable for this conversation');
         const native = isFile ? service?.sendFileToSession : service?.sendTextToSession;
         const account = sender === 'user' ? user : native ? undefined : app;
         const senderLabel = account?.label ?? target.channel ?? target.channelId;
-        return { target, sender, remoteId, senderLabel, account };
+        return { target, sender, remoteId, senderLabel, account, service };
     }
 
     async function send(input: ChannelRecipient, message: ChannelMessage, signal = new AbortController().signal) {
         signal.throwIfAborted();
-        const { target, sender, remoteId, account } = await resolve(input, 'file' in message);
+        const { target, sender, remoteId, account, service } = await resolve(input, 'file' in message);
         signal.throwIfAborted();
         if (account) {
             if ('file' in message) await account.sendFile!(remoteId, message.file, signal, target.recipientType);
             else await account.sendText!(remoteId, message.text, signal, target.recipientType);
         } else {
-            const service = channels.getService(target.channelId);
-            if (target.sessionId == null && service !== discovered.get(key(target.channelId, remoteId, target.recipientType))) {
+            if (service !== channels.getService(target.channelId)) {
                 throw new Error('Channel changed. Search again before sending.');
             }
             await deliver(service, target.channelId, remoteId, message, target.recipientType);

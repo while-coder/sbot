@@ -184,6 +184,8 @@ export enum IntentFilterMode {
 }
 
 export interface ChannelConfig {
+  /** 指定日程通知的独立投递渠道。 */
+  notifyChannelId?: string
   // ── 频道基础配置（不可被会话覆盖） ──
   /** 显示名称 */
   name: string

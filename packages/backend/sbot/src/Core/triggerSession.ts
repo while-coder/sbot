@@ -71,9 +71,11 @@ export async function triggerSession(opts: TriggerSessionOptions): Promise<Trigg
     // 跳过文本投递、改为下方手动以 Normal kind 广播一次，让前端只展示一条。
     const isWebNotifyAndRecord = channelType === WEB_CHANNEL_TYPE && mode === SessionDeliveryMode.NotifyAndRecord;
 
-    if (!isWebNotifyAndRecord) {
+    if (channelConfig.notifyChannelId) {
+        await channelManager.notify(channelConfig.notifyChannelId, message);
+    } else if (!isWebNotifyAndRecord) {
         const r = await channelManager.sendTextToSession(dbSessionId, message);
-        if (!r.ok) return { ok: false };
+        if (!r.ok) throw new Error(r.error);
     }
 
     // NotifyAndRecord 额外把这条投递写入 saver，作为 AI 角色的 Normal 消息，

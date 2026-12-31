@@ -14,7 +14,7 @@ export interface SettingsCrudOptions {
     beforeDelete?: (id: string) => Promise<void> | void;
     afterDelete?: (id: string) => Promise<void> | void;
     afterSave?: (id: string) => Promise<void> | void;
-    createDefaults?: () => Record<string, unknown>;
+    createDefaults?: (body: Record<string, any>) => Record<string, unknown>;
     createReturn?: (id: string, body: any) => any;
     getSettings?: () => any;
 }
@@ -42,7 +42,7 @@ export class SettingsCrudHelper {
             let id = randomUUID();
             while (map[id]) id = randomUUID();
             stripBodyId(req);
-            const body = opts?.createDefaults ? { ...opts.createDefaults(), ...req.body } : req.body;
+            const body = opts?.createDefaults ? { ...opts.createDefaults(req.body), ...req.body } : req.body;
             map[id] = body;
             config.saveSettings();
             await opts?.afterSave?.(id);

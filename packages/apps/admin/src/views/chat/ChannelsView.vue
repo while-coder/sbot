@@ -35,6 +35,7 @@ function linkifyHint(text: string): string {
 }
 
 interface PluginInfo {
+  mode: 'chat' | 'notify' | 'both'
   type: string
   label: string
   builtin: boolean
@@ -136,7 +137,16 @@ const currentToolOptions = computed(() => {
 })
 
 const channels = computed(() => store.settings.channels || {})
-const channelList = computed(() => Object.entries(channels.value).map(([id, c]) => ({ id, ...(c as ChannelConfig) })))
+const section = ref<'chat' | 'notify'>('chat')
+const modeOf = (type: string) => plugins.value.find(p => p.type === type)?.mode
+const capabilityColors = { both: 'green', chat: 'orange', notify: 'blue' }
+const allChannels = computed(() => Object.entries(channels.value).map(([id, c]) => ({ id, ...(c as ChannelConfig), mode: modeOf(c.type) })))
+const notificationTargets = computed(() => allChannels.value.filter(c => c.mode === 'notify'))
+const channelList = computed(() => section.value === 'notify'
+  ? notificationTargets.value
+  : allChannels.value.filter(c => c.mode !== 'notify'))
+const selectablePlugins = computed(() => plugins.value.filter(p => editingId.value ? p.type === form.value.type
+  : !p.builtin && (section.value === 'notify' ? p.mode === 'notify' : p.mode !== 'notify')))
 type ChannelEntry = ChannelConfig & { id: string }
 const agentOptions  = computed(() => Object.entries(store.settings.agents   || {}).map(([id, a]) => ({ id, label: (a as any).name  || id, type: (a as any).type || '' })))
 const saverOptions  = computed(() => Object.entries(store.settings.savers   || {}).map(([id, s]) => ({ id, label: (s as any).name  || id })))
@@ -400,7 +410,7 @@ function intentFilterModeClass(mode?: IntentFilterMode | null): string {
 const showModal = ref(false)
 const editingId = ref<string | null>(null)
 const emptyChannelForm = (type = ''): ChannelConfig => ({
-  name: '', type, config: {}, agent: '', saver: '',
+  name: '', type, notifyChannelId: '', config: {}, agent: '', saver: '',
   workPath: '', streamVerbose: false, autoApproveAllTools: false,
   disableWorkspaceContext: false, disableWorkspaceSkills: false, disableWorkspaceMcp: false,
   approvalTimeout: 0, approvalTimeoutValue: ApprovalTimeoutValue.Deny,
@@ -419,6 +429,7 @@ const savedFeishuId = computed(() => {
       saved.appId === current.appId?.trim() && saved.appSecret === current.appSecret?.trim()) return id
   return null
 })
+const notifyOnly = computed(() => modeOf(form.value.type) === 'notify')
 const isWebForm = computed(() => form.value.type === WEB_CHANNEL_TYPE)
 
 const channelDataConfig = computed<DataConfigValue>({
@@ -631,7 +642,7 @@ async function openAdd() {
   configureOnSave.value = false
   editingId.value = null
   clearActionState()
-  const defaultType = plugins.value.find(p => !p.builtin)?.type || ''
+  const defaultType = selectablePlugins.value[0]?.type || ''
   form.value = { ...emptyChannelForm(defaultType), ...store.settings.channelDefaults }
   formTools.value = []
   formTriggerTools.value = []
@@ -645,7 +656,7 @@ function openEdit(id: string) {
   configureOnSave.value = false
   editingId.value = id
   clearActionState()
-  form.value = { name: c.name, type: c.type, config: { ...c.config }, agent: c.agent, saver: c.saver, workPath: c.workPath || '', streamVerbose: !!c.streamVerbose, autoApproveAllTools: !!c.autoApproveAllTools, disableWorkspaceContext: !!c.disableWorkspaceContext, disableWorkspaceSkills: !!c.disableWorkspaceSkills, disableWorkspaceMcp: !!c.disableWorkspaceMcp, approvalTimeout: c.approvalTimeout ?? 0, approvalTimeoutValue: c.approvalTimeoutValue ?? ApprovalTimeoutValue.Deny, askTimeout: c.askTimeout ?? 0, askTimeoutMessage: c.askTimeoutMessage || '', intentFilterMode: c.intentFilterMode ?? IntentFilterMode.Auto, intentModel: c.intentModel || '', intentPrompt: c.intentPrompt || '', intentThreshold: c.intentThreshold ?? 0.7, mergeWindow: c.mergeWindow || 0, memory: c.memory ?? store.settings.channelDefaults?.memory, agenda: c.agenda ?? store.settings.channelDefaults?.agenda }
+  form.value = { name: c.name, type: c.type, notifyChannelId: c.notifyChannelId || '', config: { ...c.config }, agent: c.agent, saver: c.saver, workPath: c.workPath || '', streamVerbose: !!c.streamVerbose, autoApproveAllTools: !!c.autoApproveAllTools, disableWorkspaceContext: !!c.disableWorkspaceContext, disableWorkspaceSkills: !!c.disableWorkspaceSkills, disableWorkspaceMcp: !!c.disableWorkspaceMcp, approvalTimeout: c.approvalTimeout ?? 0, approvalTimeoutValue: c.approvalTimeoutValue ?? ApprovalTimeoutValue.Deny, askTimeout: c.askTimeout ?? 0, askTimeoutMessage: c.askTimeoutMessage || '', intentFilterMode: c.intentFilterMode ?? IntentFilterMode.Auto, intentModel: c.intentModel || '', intentPrompt: c.intentPrompt || '', intentThreshold: c.intentThreshold ?? 0.7, mergeWindow: c.mergeWindow || 0, memory: c.memory ?? store.settings.channelDefaults?.memory, agenda: c.agenda ?? store.settings.channelDefaults?.agenda }
   formTools.value = [...(c.tools ?? [])]
   formTriggerTools.value = [...(c.triggerTools ?? [])]
   formToolsMode.value = toolsToMode(c.tools)
@@ -655,10 +666,14 @@ function openEdit(id: string) {
 
 async function save(configureAccount = false) {
   if (!form.value.name.trim()) { toast.show('error', t('common.name_required')); return }
-  if (!form.value.agent) { toast.show('error', t('channels.select_agent')); return }
-  if (!form.value.saver) { toast.show('error', t('channels.select_saver')); return }
-  if (!isWebForm.value && formToolsMode.value === 'whitelist' && formTools.value.length === 0) { toast.show('error', t('channels.tools_whitelist_empty')); return }
-  if (!isWebForm.value && formTriggerToolsMode.value === 'whitelist' && formTriggerTools.value.length === 0) { toast.show('error', t('channels.tools_whitelist_empty')); return }
+  if (notifyOnly.value) {
+    const missing = visibleSchemaEntries.value.find(([key, field]) => field.required && !form.value.config[key]?.toString().trim())
+    if (missing) { toast.show('error', missing[1].label + ' *'); return }
+  }
+  if (!notifyOnly.value && !form.value.agent) { toast.show('error', t('channels.select_agent')); return }
+  if (!notifyOnly.value && !form.value.saver) { toast.show('error', t('channels.select_saver')); return }
+  if (!notifyOnly.value && !isWebForm.value && formToolsMode.value === 'whitelist' && formTools.value.length === 0) { toast.show('error', t('channels.tools_whitelist_empty')); return }
+  if (!notifyOnly.value && !isWebForm.value && formTriggerToolsMode.value === 'whitelist' && formTriggerTools.value.length === 0) { toast.show('error', t('channels.tools_whitelist_empty')); return }
   try {
     const processedConfig: Record<string, any> = {}
     const schema = currentSchema.value
@@ -671,7 +686,10 @@ async function save(configureAccount = false) {
       if (val !== '' && val !== undefined && val !== null) processedConfig[key] = typeof val === 'string' ? val.trim() : val
     }
     const editedChannel = editingId.value ? channels.value[editingId.value] : undefined
-    const payload: ChannelConfig = {
+    const payload: ChannelConfig = notifyOnly.value ? {
+      name: form.value.name.trim(), type: form.value.type, config: processedConfig, agent: '', saver: '',
+    } : {
+      notifyChannelId: form.value.notifyChannelId || undefined,
       name: form.value.name.trim(),
       type: form.value.type,
       agent: form.value.agent,
@@ -742,6 +760,15 @@ async function remove(id: string) {
   }
 }
 
+async function sendTest(id: string) {
+  try {
+    await apiFetch(`/api/channels/${id}/test-notification`, 'POST', {})
+    toast.show('success', t('channels.submitted'))
+  } catch (e: any) {
+    toast.show('error', e.message)
+  }
+}
+
 async function refresh() {
   try {
     await settingsManager.refresh()
@@ -755,16 +782,20 @@ async function refresh() {
 
 <template>
   <div style="height:100%;display:flex;flex-direction:column;overflow:hidden">
+    <STabs v-model:value="section">
+      <STab name="chat" :tab="t('channels.chat_tab')" />
+      <STab name="notify" :tab="t('channels.notify_tab')" />
+    </STabs>
     <SPageToolbar>
       <SButton type="outline" size="small" @click="refresh">{{ t('common.refresh') }}</SButton>
-      <SButton type="primary" size="small" @click="openAdd">{{ t('channels.add') }}</SButton>
+      <SButton type="primary" size="small" @click="openAdd">{{ t(section === 'notify' ? 'channels.add_notify' : 'channels.add') }}</SButton>
     </SPageToolbar>
 
     <SPageContent>
       <SEntityList
         :items="channelList"
         row-key="id"
-        expandable
+        :expandable="section === 'chat'"
         :expanded-keys="expandedChannels"
         @update:expanded-keys="expandedChannels = ($event as string[])"
         @expand="onChannelExpand"
@@ -773,16 +804,24 @@ async function refresh() {
         <template #title="{ item: c }">
           <span class="channel-card-name">{{ c.name }}</span>
           <span class="channel-card-type-badge">{{ plugins.find(p => p.type === c.type)?.label || c.type }}</span>
+          <span v-if="c.mode" class="session-meta-chip"
+            :class="capabilityColors[c.mode]"
+            :title="t(`channels.capability_${c.mode}_hint`)">
+            {{ t(`channels.capability_${c.mode}`) }}
+          </span>
         </template>
         <template #aside="{ item: c }">
-          <span class="channel-card-agent">{{ agentOptions.find(a => a.id === c.agent)?.label || c.agent || '-' }}</span>
+          <span v-if="section === 'chat'" class="channel-card-agent">{{ agentOptions.find(a => a.id === c.agent)?.label || c.agent || '-' }}</span>
         </template>
         <template #ops="{ item: c }">
+          <SButton v-if="c.mode === 'notify'" type="outline" size="small" @click="sendTest(c.id)">{{ t('channels.send_test') }}</SButton>
           <SButton type="outline" size="small" @click="openEdit(c.id)">{{ t('common.edit') }}</SButton>
           <SButton v-if="!isBuiltin(c.id)" type="error" size="small" @click="remove(c.id)">{{ t('common.delete') }}</SButton>
         </template>
         <template #meta="{ item: c }">
           <span class="session-meta-id">{{ c.id }}</span>
+          <span v-if="c.notifyChannelId" class="session-meta-chip">{{ t('channels.notify_target') }} · {{ channels[c.notifyChannelId]?.name || c.notifyChannelId }}</span>
+          <template v-if="section === 'chat'">
           <span class="session-meta-chip">{{ t('common.storage') }}: {{ c.saver ? (saverOptions.find(s => s.id === c.saver)?.label || c.saver) : '-' }}</span>
           <span v-if="c.memory" class="session-meta-chip">{{ t('channels.memory_label') }}: {{ memoryProfileOptions.find(m => m.id === c.memory)?.label || c.memory }}</span>
           <span v-if="c.agenda" class="session-meta-chip">{{ t('channels.agenda_label') }}: {{ agendaProfileOptions.find(a => a.id === c.agenda)?.label || c.agenda }}</span>
@@ -799,6 +838,7 @@ async function refresh() {
           <span v-if="(c.intentFilterMode ?? IntentFilterMode.Auto) === IntentFilterMode.Auto && c.intentModel" class="session-meta-chip">{{ t('channels.intent_model') }}: {{ modelManager.nameOf(c.intentModel) }}</span>
           <span v-if="c.id !== WEB_CHANNEL_ID && c.tools !== undefined && (c.tools.length === 0 || c.tools.some(name => name !== '_ask'))" class="session-meta-chip" :class="c.tools.length ? '' : 'orange'">{{ t('channels.tools') }}: {{ c.tools.length ? c.tools.filter(name => name !== '_ask').map(n => plugins.find(p => p.type === c.type)?.tools?.find(t => t.name === n)?.label || n).join(', ') : t('channels.tools_blocked') }}</span>
           <span v-if="c.id !== WEB_CHANNEL_ID && c.triggerTools !== undefined && (c.triggerTools.length === 0 || c.triggerTools.some(name => name !== '_ask'))" class="session-meta-chip" :class="c.triggerTools.length ? '' : 'orange'">{{ t('channels.trigger_tools') }}: {{ c.triggerTools.length ? c.triggerTools.filter(name => name !== '_ask').map(n => plugins.find(p => p.type === c.type)?.tools?.find(t => t.name === n)?.label || n).join(', ') : t('channels.tools_blocked') }}</span>
+          </template>
         </template>
         <template #expanded="{ item: c }">
           <STabs :value="getChannelTab(c.id)" @update:value="setChannelTab(c.id, $event as 'sessions' | 'users')">
@@ -881,7 +921,13 @@ async function refresh() {
               <SInput v-model:value="form.name" :placeholder="t('channels.display_name_placeholder')" />
             </SFormItem>
             <SFormItem :label="t('channels.channel_type') + ' *'">
-              <SSelect v-model:value="form.type" @change="form.config = {}" :disabled="!!editingId" :options="plugins.filter(p => !p.builtin || editingId).map(p => ({ value: p.type, label: p.label }))" />
+              <SSelect v-model:value="form.type" @change="form.config = {}" :disabled="!!editingId" :options="selectablePlugins.map(p => ({ value: p.type, label: p.label }))" />
+            </SFormItem>
+            <SFormItem v-if="!notifyOnly" :label="t('channels.notify_target')" :hint="t('channels.notify_hint')">
+              <SSelect v-model:value="form.notifyChannelId" :options="[
+                { value: '', label: t(modeOf(form.type) === 'chat' ? 'channels.replies_only' : 'channels.original_target') },
+                ...notificationTargets.map(c => ({ value: c.id, label: c.name }))
+              ]" />
             </SFormItem>
           </SFormSection>
 
@@ -937,7 +983,7 @@ async function refresh() {
             </SFormSection>
           </template>
 
-          <SessionDataConfigEditor
+          <SessionDataConfigEditor v-if="!notifyOnly"
             v-model="channelDataConfig"
             mode="channel"
             :channel-type="form.type"
@@ -950,7 +996,7 @@ async function refresh() {
             @browse-path="pathPicker?.open(channelDataConfig.workPath || '')"
           />
 
-          <SCollapse v-if="!isWebForm">
+          <SCollapse v-if="!notifyOnly && !isWebForm">
           <SCollapseItem :title="t('channels.section_channel_advanced')" :badge="channelAdvancedBadge" name="channel-advanced">
             <SFormItem :label="t('channels.merge_window')" :hint="t('channels.merge_window_hint')">
               <SInput v-model:value.number="form.mergeWindow" type="number" placeholder="0" />

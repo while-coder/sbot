@@ -5,7 +5,7 @@ import type { ChannelManager } from './ChannelManager';
 
 const schema = z.object({
     action: z.enum(['search', 'get_user', 'get_group', 'get_group_members', 'send', 'send_file']),
-    query: z.string().optional().describe('Search saved conversations and available remote directories by name, exact email or phone when supported. Omit to list saved sessions.'),
+    query: z.string().optional().describe('Search saved conversations and available remote directories by name, exact email or phone when supported. Omit to list saved sessions and configured notification targets.'),
     channelId: z.string().optional().describe('Restrict search to one channel. Required for remote sends.'),
     localOnly: z.boolean().optional().describe('Keep the search query local to sbot.'),
     recipientType: z.string().optional().describe('Native ID type, e.g. open_id or chat_id. Pass the exact recipientType returned by search or get_group_members for lookups and sends.'),
@@ -28,7 +28,7 @@ function checkContent(input: Input) {
 export function createChannelTool(messaging: ReturnType<ChannelManager['createMessaging']>, connection: AbortSignal, files: ReturnType<typeof createChannelFiles>) {
     const tool = createAgentTool({
         name: 'channel',
-        description: 'Search saved sessions across all channels plus available remote directories or get_user/get_group details by channelId and remoteId. Use get_group_members with a group sessionId or channelId + remoteId to list members. Send a text notification (send) or a file (send_file). Search first, clarify ambiguous matches, then send to one saved sessionId or a remote channelId + remoteId. Each send needs confirmation.',
+        description: 'Search saved sessions across all channels plus available remote directories or get_user/get_group details by channelId and remoteId. Use get_group_members with a group sessionId or channelId + remoteId to list members. Send a text notification (send) or a file (send_file). Search first, clarify ambiguous matches, then send to one saved sessionId or a remote channelId + remoteId. For a configured default notification target, channelId alone suffices. Only send to targets with notify or send_file capability respectively. Chat alone permits replies only. Each send needs confirmation.',
         schema,
         async func(input: Input, ctx) {
             const signal = ctx?.signal ? AbortSignal.any([connection, ctx.signal]) : connection;
