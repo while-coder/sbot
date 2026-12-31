@@ -44,14 +44,11 @@ export class WebService implements IChannelService {
     attach(server: http.Server, outgoingDir: string): void {
         this.outgoingDir = outgoingDir;
         logger.info(`attach: outgoingDir=${outgoingDir}`);
-        // noServer + manual upgrade routing: with `{ server, path }`, this WSS would
-        // also respond 400 to upgrades for paths it doesn't own (e.g. /ws/pty),
-        // corrupting the 101 already sent by the other WSS on the same server.
         const wss = this.wss = new WebSocketServer({ noServer: true });
         server.on('upgrade', (req, socket, head) => {
             const pathname = (req.url ?? '').split('?')[0];
             logger.debug(`upgrade: path=${pathname} from=${req.socket.remoteAddress}:${req.socket.remotePort}`);
-            if (pathname !== '/ws/chat') return;
+            if (pathname !== '/ws/chat') return socket.destroy();
             wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
         });
         wss.on('connection', (ws, req: http.IncomingMessage) => {

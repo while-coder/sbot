@@ -173,7 +173,7 @@ export class DesktopRemote {
         });
         server.on('upgrade', (req, socket, head) => {
             const token = req.headers['sec-websocket-protocol']?.match(/^sbot\.([a-f0-9]{64})$/)?.[1];
-            if (!token || !this.sessions.has(token) || !['/ws/chat', '/ws/pty'].includes(req.url || ''))
+            if (!token || !this.sessions.has(token) || req.url !== '/ws/chat')
                 return socket.destroy();
             this.local.emit('upgrade', req, socket, head);
         });

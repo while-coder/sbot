@@ -11,8 +11,6 @@ import { CodexCliService } from '../Agent/CodexCliService';
 import { channelManager } from '../Channel/ChannelManager';
 import { WEB_CHANNEL_ID } from '@sbot/shared';
 import { webService } from '../Channel/web/WebService';
-import { ptyService, listShells } from '../Channel/web/PtyService';
-import { api } from '../utils';
 
 import type { RouteContext } from './routes/types';
 import { systemRoutes } from './routes/system';
@@ -55,7 +53,6 @@ class HttpServer {
             await CodexCliService.closeAll();
             agendaStorePool.disposeAll();
             await channelManager.dispose();
-            ptyService.dispose();
             await closeServer;
             database.close();
             logger.info('All services stopped');
@@ -136,12 +133,9 @@ class HttpServer {
         chatRoutes.register(app, ctx);
         registerFeishuRoutes(app);
 
-        app.get('/api/pty/shells', api(() => listShells()));
-
         // HTTP + WebSocket 服务：把 ws 升级路径与 web channel 运行时交给 WebService，
         // 然后注册到 channelManager，让消息出路与 dispose 生命周期与其他 channel 对齐
         webService.attach(server, outgoingDir);
-        ptyService.attach(server);
         channelManager.registerService(WEB_CHANNEL_ID, webService);
 
         // 桌面启动器等场景可通过 SBOT_HTTP_HOST 限定绑定地址；默认不传，保持绑全部网卡

@@ -61,11 +61,6 @@ export interface IChatTransport {
   getTasksUrlPrefix?(profileId: string): string | null
   fetchThinks?(url: string): Promise<any>
 
-  /** List shells available on the server. */
-  listShells?(): Promise<ShellOption[]>
-  /** Open a fresh WebSocket bound to a single pty session. The caller owns its lifecycle. */
-  openPty?(): WebSocket
-
   /** 可用斜杠命令列表，供输入框自动补全菜单使用；不实现时前端不弹菜单。 */
   listCommands?(): Promise<CommandInfo[]>
 }
@@ -85,10 +80,4 @@ export interface FsUploadProgress {
 export interface FsUploadOptions {
   overwrite?: boolean
   onProgress?: (progress: FsUploadProgress) => void
-}
-
-export interface ShellOption {
-  id: string
-  label: string
-  path: string
 }

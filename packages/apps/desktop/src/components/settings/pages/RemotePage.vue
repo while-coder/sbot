@@ -35,7 +35,7 @@ onMounted(() => refresh())
 
 <template>
   <section class="remote">
-    <p>仅在可信网络开启。HTTP 连接未加密，连接后可访问文件和终端。请使用独立密码。</p>
+    <p>仅在可信网络开启。HTTP 连接未加密，连接后可访问文件。请使用独立密码。</p>
     <SCheckbox v-model:checked="enabled" label="允许局域网连接" />
     <template v-if="enabled">
       <label>服务端口<SInput v-model:value.number="port" type="number" /></label>

@@ -311,7 +311,7 @@ fn spawn_backend(app: &AppHandle, port: u16) -> Result<(Child, Arc<Mutex<Vec<Str
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        // 独立进程组：硬杀时可 killpg 整组回收（含 node-pty 派生的 shell）
+        // 独立进程组：硬杀时可 killpg 整组回收
         cmd.process_group(0);
     }
 

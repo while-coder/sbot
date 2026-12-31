@@ -1,17 +1,15 @@
-export type WorkbenchTabType = 'files' | 'git' | 'terminal'
+export type WorkbenchTabType = 'files' | 'git'
 
 export interface WorkbenchTabSnapshot {
   id: string
   type: WorkbenchTabType
   root?: string
-  title?: string
 }
 
 export interface WorkbenchTabsState {
   tabs: WorkbenchTabSnapshot[]
   activeTabId: string
   nextTabSeq: number
-  nextTerminalSeq: number
 }
 
 interface WorkbenchTabsStore {
@@ -26,7 +24,7 @@ const MAX_TABS_PER_KEY = 24
 const MAX_STORAGE_CHARS = 200_000
 
 export function defaultWorkbenchTabsState(): WorkbenchTabsState {
-  return { tabs: [], activeTabId: '', nextTabSeq: 0, nextTerminalSeq: 0 }
+  return { tabs: [], activeTabId: '', nextTabSeq: 0 }
 }
 
 export function loadWorkbenchTabsState(key: string | undefined): WorkbenchTabsState {
@@ -113,7 +111,6 @@ function sanitizeState(input: unknown): WorkbenchTabsState {
     tabs,
     activeTabId,
     nextTabSeq: sanitizeSeq(value.nextTabSeq, tabs),
-    nextTerminalSeq: sanitizeSeq(value.nextTerminalSeq, tabs.filter(t => t.type === 'terminal')),
   }
 }
 
@@ -121,11 +118,10 @@ function sanitizeTab(input: unknown): WorkbenchTabSnapshot | null {
   if (!input || typeof input !== 'object') return null
   const v = input as Partial<WorkbenchTabSnapshot>
   if (!isString(v.id) || !v.id) return null
-  const type: WorkbenchTabType | null = v.type === 'files' || v.type === 'git' || v.type === 'terminal' ? v.type : null
+  const type: WorkbenchTabType | null = v.type === 'files' || v.type === 'git' ? v.type : null
   if (!type) return null
   const tab: WorkbenchTabSnapshot = { id: v.id, type }
   if (isString(v.root) && v.root) tab.root = v.root
-  if (isString(v.title) && v.title) tab.title = v.title
   return tab
 }
 

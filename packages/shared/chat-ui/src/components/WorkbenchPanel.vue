@@ -19,9 +19,8 @@ import {
 } from '../composables/useWorkbenchTabsState'
 import FileExplorer from './FileExplorer.vue'
 import GitExplorer from './GitExplorer.vue'
-import Terminal from './Terminal.vue'
 
-type ViewType = 'files' | 'git' | 'terminal'
+type ViewType = 'files' | 'git'
 
 interface ViewTab {
   id: string
@@ -32,7 +31,6 @@ interface ViewTab {
    * Falls back to props.root in session mode.
    */
   root?: string
-  title?: string
   /** Cached so we can show "● 5" in the Git tab strip. */
   gitCount?: number
   /** Cached so the root bar can show the current branch when this tab is active. */
@@ -45,7 +43,7 @@ interface ViewTab {
 const props = withDefaults(defineProps<{
   transport: IChatTransport
   /**
-   * In session mode this is the single root for files/git/terminal.
+   * In session mode this is the single root for files/git.
    * In workbench mode this becomes the *default* root applied to newly added tabs;
    * existing tabs keep whatever root they captured at creation time.
    */
@@ -81,20 +79,11 @@ const containerEl = ref<HTMLElement | null>(null)
 const viewStates = reactive<Map<string, ExplorerViewState>>(new Map())
 
 let nextTabSeq = 0
-let nextTerminalSeq = 0
 
-interface ViewDef {
-  label: () => string
-  rooted: boolean
+const viewTypes: ViewType[] = ['files', 'git']
+function viewLabel(type: ViewType) {
+  return type === 'files' ? L.value.explorerFiles : L.value.explorerGit
 }
-
-const VIEW_DEFS: Record<ViewType, ViewDef> = {
-  files:    { label: () => L.value.explorerFiles, rooted: true },
-  git:      { label: () => L.value.explorerGit, rooted: true },
-  terminal: { label: () => L.value.terminal, rooted: false },
-}
-
-const viewTypes = Object.keys(VIEW_DEFS) as ViewType[]
 const shownTabs = computed(() => props.mode === 'session'
   ? tabs.value.filter(tab => visitedSessionTabs.value.has(tab.id))
   : tabs.value)
@@ -102,8 +91,6 @@ const shownTabs = computed(() => props.mode === 'session'
 const activeTab = computed(() => tabs.value.find(t => t.id === activeTabId.value) ?? null)
 const activeRoot = computed(() => activeTab.value?.root ?? props.root)
 
-const showRoot = computed(() => Boolean(activeTab.value && activeRoot.value && VIEW_DEFS[activeTab.value.type].rooted))
-const showRefresh = computed(() => Boolean(activeTab.value && VIEW_DEFS[activeTab.value.type].rooted))
 
 function basename(p: string): string {
   if (!p) return ''
@@ -113,11 +100,10 @@ function basename(p: string): string {
 }
 
 function tabLabel(tab: ViewTab): string {
-  if (tab.title) return tab.title
-  const base = VIEW_DEFS[tab.type].label()
+  const base = viewLabel(tab.type)
   // In workbench mode, suffix the path basename so multiple Files/Git tabs are
   // distinguishable at a glance.
-  if (props.mode === 'workbench' && tab.root && VIEW_DEFS[tab.type].rooted) {
+  if (props.mode === 'workbench' && tab.root) {
     const name = basename(tab.root)
     if (name) return `${base} · ${name}`
   }
@@ -148,7 +134,7 @@ function persistViewState(root: string | undefined, patch: Partial<ExplorerViewS
 function refresh() {
   const tab = activeTab.value
   if (!tab || tab.refreshing) return
-  if (VIEW_DEFS[tab.type].rooted && !(tab.root ?? props.root)) return
+  if (!(tab.root ?? props.root)) return
   tab.refreshing = true
   tab.refreshKey = (tab.refreshKey ?? 0) + 1
 }
@@ -158,11 +144,10 @@ function addTab(type: ViewType) {
   const tab: ViewTab = {
     id,
     type,
-    root: VIEW_DEFS[type].rooted || type === 'terminal' ? props.root : undefined,
+    root: props.root,
     refreshKey: 0,
     refreshing: false,
   }
-  if (type === 'terminal') tab.title = `${L.value.terminal} ${++nextTerminalSeq}`
   tabs.value.push(tab)
   activeTabId.value = id
   addMenuOpen.value = false
@@ -205,16 +190,11 @@ watch(addMenuOpen, (open) => {
 watch(() => props.root, (root) => {
   if (props.mode !== 'session') return
   for (const tab of tabs.value) {
-    if (VIEW_DEFS[tab.type].rooted || tab.type === 'terminal') tab.root = root
+    tab.root = root
     tab.gitBranch = ''
   }
 })
 
-/**
- * Tab persistence: scoped by props.persistKey. Terminal tabs restore as fresh
- * sessions — we can't rehydrate the underlying pty, only re-open one with the
- * same title and cwd.
- */
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let suppressSave = false
 
@@ -229,7 +209,6 @@ function applyState(state: WorkbenchTabsState) {
       id: t.id,
       type: t.type,
       root: t.root,
-      title: t.title,
       refreshKey: 0,
       refreshing: false,
     }))
@@ -238,7 +217,6 @@ function applyState(state: WorkbenchTabsState) {
       : (tabs.value[0]?.id ?? '')
   }
   nextTabSeq = state.nextTabSeq
-  nextTerminalSeq = state.nextTerminalSeq
   // Allow next microtask's reactive flush to settle before re-enabling saves.
   queueMicrotask(() => { suppressSave = false })
 }
@@ -258,11 +236,9 @@ function flushSave() {
       id: t.id,
       type: t.type,
       root: t.root,
-      title: t.title,
     })),
     activeTabId: activeTabId.value,
     nextTabSeq,
-    nextTerminalSeq,
   })
 }
 
@@ -277,15 +253,14 @@ watch(() => props.persistKey, (next, prev) => {
     saveTimer = null
     if (prev) {
       saveWorkbenchTabsState(prev, {
-        tabs: tabs.value.map(t => ({ id: t.id, type: t.type, root: t.root, title: t.title })),
+        tabs: tabs.value.map(t => ({ id: t.id, type: t.type, root: t.root })),
         activeTabId: activeTabId.value,
         nextTabSeq,
-        nextTerminalSeq,
       })
     }
   }
   if (next) applyState(loadWorkbenchTabsState(next))
-  else applyState({ tabs: [], activeTabId: '', nextTabSeq: 0, nextTerminalSeq: 0 })
+  else applyState({ tabs: [], activeTabId: '', nextTabSeq: 0 })
 })
 </script>
 
@@ -323,7 +298,7 @@ watch(() => props.persistKey, (next, prev) => {
       </div>
       <div v-if="mode === 'workbench'" class="chatui-wb-actions">
         <button
-          v-if="showRefresh && activeRoot"
+          v-if="activeTab && activeRoot"
           type="button"
           class="chatui-wb-action"
           :class="{ 'chatui-wb-action--spinning': activeTab?.refreshing }"
@@ -347,7 +322,7 @@ watch(() => props.persistKey, (next, prev) => {
               class="chatui-wb-menu-item"
               @click="addTab(type)"
             >
-              {{ VIEW_DEFS[type].label() }}
+              {{ viewLabel(type) }}
             </button>
           </div>
         </div>
@@ -355,7 +330,7 @@ watch(() => props.persistKey, (next, prev) => {
     </div>
 
     <div
-      v-if="showRoot && activeRoot"
+      v-if="activeTab && activeRoot"
       class="chatui-wb-root"
       :title="activeTab?.type === 'git' && activeTab?.gitBranch ? `${activeRoot}  ${L.explorerGitBranch}: ${activeTab.gitBranch}` : activeRoot"
     >
@@ -384,10 +359,6 @@ watch(() => props.persistKey, (next, prev) => {
       >＋ {{ L.add }}</button>
     </div>
 
-    <!--
-      Session tabs mount on first visit. Keep mounted tabs alive when switching
-      so a running terminal can continue in the background.
-    -->
     <template v-for="tab in shownTabs" :key="mode === 'session' ? `${persistKey}:${tab.id}` : tab.id">
       <FileExplorer
         v-if="tab.type === 'files'"
@@ -421,13 +392,6 @@ watch(() => props.persistKey, (next, prev) => {
         @tree-width="persistViewState(tab.root, { treeWidth: $event })"
         @tree-height="persistViewState(tab.root, { treeHeight: $event })"
         @view-state="persistViewState(tab.root, { git: $event as ExplorerGitViewState })"
-      />
-      <Terminal
-        v-else-if="tab.type === 'terminal'"
-        v-show="tab.id === activeTabId"
-        :transport="transport"
-        :cwd="tab.root"
-        :labels="labels"
       />
     </template>
   </div>

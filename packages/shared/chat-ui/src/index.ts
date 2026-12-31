@@ -34,7 +34,7 @@ export type {
 
 export { MessageRole, MessageKind, ContentPartType, AskQuestionType, ChatEventType, ToolApproval } from './types';
 
-export type { FsUploadOptions, FsUploadProgress, IChatTransport, ShellOption } from './transport';
+export type { FsUploadOptions, FsUploadProgress, IChatTransport } from './transport';
 
 export { getContentParts, renderMd, fmtTs, fmtDateSep, toggleToolCall } from './messageRender';
 export { inlineArgs, resultPreview } from './toolCallFormat';
@@ -77,7 +77,6 @@ export { default as ThinkDrawer } from './components/ThinkDrawer.vue';
 export { default as ServerPicker } from './components/ServerPicker.vue';
 export { default as ServerChatShell } from './components/ServerChatShell.vue';
 export { default as WorkbenchPanel } from './components/WorkbenchPanel.vue';
-export { default as Terminal } from './components/Terminal.vue';
 export { default as FileExplorer } from './components/FileExplorer.vue';
 export { default as GitExplorer } from './components/GitExplorer.vue';
 export { default as CodeViewer } from './components/CodeViewer.vue';
