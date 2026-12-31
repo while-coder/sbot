@@ -91,7 +91,7 @@ async function resolveEff(ctx: CommandContext): Promise<EffectiveSession | null>
 
 /** profile 被多个会话共享时的提示文案（仅当 >1 时返回，否则空串） */
 async function shareHint(profileId: number): Promise<string> {
-    const count = await database.count(database.channelSession, { where: { profileId } });
+    const count = database.sessionCount(profileId);
     if (count <= 1) return '';
     return `\n\n> ⚠️ 此配置被 ${count} 个会话共享，改动对它们全部生效。`;
 }

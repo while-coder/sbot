@@ -151,7 +151,7 @@ const distPkg = {
   ...(selfPkg.license ? { license: selfPkg.license } : {}),
   main: toPublishPath(selfPkg.main || 'dist/dist/index.js'),
   bin: publishBin,
-  engines: selfPkg.engines || { node: '>=18' },
+  engines: selfPkg.engines,
   dependencies: sortedDeps,
   ...(isRelease ? { bundledDependencies: Object.keys(localPackages) } : {}),
 };

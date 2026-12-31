@@ -3,7 +3,6 @@ import type { ChannelDirectory, ChannelSearchResult, ChannelAccountResolver } fr
 import { ChannelPlugin, ChannelPluginContext, IChannelService, ChannelSessionInfo, ChannelCapability } from "channel.base";
 import { ChannelUserRow, database, type ChannelSessionRow } from "../Core/Database";
 import { TimeUtils, formatError } from "scorpio.ai";
-import { Op } from "sequelize";
 import { sessionManager } from "../Session/SessionManager";
 import { channelDataService } from "../Session/ChannelDataService";
 import { LoggerService, PrefixedLogger } from "../Core/LoggerService";
@@ -25,11 +24,9 @@ async function filterEvent(eventId: string): Promise<boolean> {
     const now = TimeUtils.now();
     if (now >= checkTime) {
         checkTime = now + CheckInterval;
-        await database.destroy(database.message, { where: { expireTime: { [Op.lt]: now } } });
+        database.run("DELETE FROM message WHERE expireTime < ?", now);
     }
-    if ((await database.count(database.message, { where: { id: eventId } })) > 0) return false;
-    await database.create(database.message, { id: eventId, expireTime: now + ExpireTime });
-    return true;
+    return database.run("INSERT OR IGNORE INTO message (id, expireTime) VALUES (?, ?)", eventId, now + ExpireTime).changes === 1;
 }
 
 // ── DB 辅助函数 ───────────────────────────────────────────────────────────────
@@ -54,12 +51,10 @@ async function doInitSession(channelId: string, ctx: import("channel.base").Init
     const userData: Record<string, any> = { userName, userInfo };
     if (userOpenId !== undefined) userData.openId = userOpenId;
     if (userAvatar !== undefined) userData.avatar = userAvatar;
-    const [dbUser, userCreated] = await database.findOrCreate<ChannelUserRow>(database.channelUser, {
-        where: { channelId, userId },
-        defaults: userData,
-    });
+    const [dbUser, userCreated] = database.transaction(() =>
+        database.findOrCreate<ChannelUserRow>("channel_user", { channelId, userId }, userData));
     if (!userCreated && hasChanged(dbUser, userData)) {
-        await database.update(database.channelUser, userData, { where: { channelId, userId } });
+        database.update("channel_user", dbUser.id, userData);
     }
 
     const { session: dbSession } = await channelDataService.ensureSession(channelId, sessionId, {
@@ -123,7 +118,7 @@ export class ChannelManager {
                     return { channelId, userId: initCtx.userId, sessionId: initCtx.sessionId, dbUserId, dbSessionId };
                 },
                 loadSessionMetadata: async () => {
-                    const rows = await database.findAll<ChannelSessionRow>(database.channelSession, { where: { channelId } });
+                    const rows = database.all<ChannelSessionRow>("SELECT * FROM channel_session WHERE channelId = ?", channelId);
                     const result: Record<string, Record<string, any>> = {};
                     for (const r of rows) result[r.sessionId] = parseSessionMetadata(r.metadata);
                     return result;
@@ -238,7 +233,7 @@ export class ChannelManager {
 
     async sendTextToUser(dbUserId: number, text: string): Promise<SendResult> {
         try {
-            const row = await database.findOne<ChannelUserRow>(database.channelUser, { where: { id: dbUserId } });
+            const row = database.get<ChannelUserRow>("SELECT * FROM channel_user WHERE id = ?", dbUserId);
             if (!row) return { ok: false, error: `user not found: dbUserId=${dbUserId}` };
             const service = this.services.get(row.channelId);
             if (!service?.sendTextToUser) return { ok: false, error: `channel ${row.channelId} does not support sendTextToUser` };
@@ -253,7 +248,7 @@ export class ChannelManager {
 
     async sendFileToUser(dbUserId: number, file: string | Buffer, fileName?: string): Promise<SendResult> {
         try {
-            const row = await database.findOne<ChannelUserRow>(database.channelUser, { where: { id: dbUserId } });
+            const row = database.get<ChannelUserRow>("SELECT * FROM channel_user WHERE id = ?", dbUserId);
             if (!row) return { ok: false, error: `user not found: dbUserId=${dbUserId}` };
             const service = this.services.get(row.channelId);
             if (!service?.sendFileToUser) return { ok: false, error: `channel ${row.channelId} does not support sendFileToUser` };

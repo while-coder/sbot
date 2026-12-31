@@ -1,4 +1,5 @@
-import Database from "better-sqlite3";
+import type { DatabaseSync } from "node:sqlite";
+import { openSqlite, sqliteTransaction } from "scorpio.saver.sqlite";
 import { createHash } from "crypto";
 import { existsSync, mkdirSync } from "fs";
 import * as fs from "fs/promises";
@@ -34,11 +35,11 @@ const DEFAULT_KIND = MemoryKind.Fact;
  * - DB 是 FTS 索引 + 检索元数据；可重建（reconcile 走盘对账）
  * - delete 直接删除 Markdown + DB 行；历史版本由 profile 本地 Git 保存
  *
- * 单连接、同步 better-sqlite3，跨步原子操作走 db.transaction()。
+ * 单连接、同步 node:sqlite，跨步原子操作走 sqliteTransaction()。
  */
 export class MemoryStore implements IMemoryStore {
     public readonly memoriesDir: string;
-    private _db: Database.Database | undefined;
+    private _db: DatabaseSync | undefined;
     private _searcher: MemorySearchIndex | undefined;
 
     constructor(
@@ -63,12 +64,11 @@ export class MemoryStore implements IMemoryStore {
         return this._searcher;
     }
 
-    private get db(): Database.Database {
+    private get db(): DatabaseSync {
         if (!this._db) {
             const dir = path.dirname(this.dbPath);
             if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-            this._db = new Database(this.dbPath);
-            this._db.pragma("journal_mode = WAL");
+            this._db = openSqlite(this.dbPath);
             this._db.exec(`
                 CREATE TABLE IF NOT EXISTS memories (
                     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -383,9 +383,9 @@ export class MemoryStore implements IMemoryStore {
 
     pushPendingMessages(messages: ChatMessage[], now: number, target: MemoryTarget): number {
         const workspaceKey = target.scope === MemoryScope.Workspace ? target.workspace.key : null;
-        return this.db.transaction(() => {
+        return sqliteTransaction(this.db, () => {
             const where = workspaceKey === null ? `workspace_key IS NULL` : `workspace_key = @workspaceKey`;
-            const params = workspaceKey === null ? {} : { workspaceKey };
+            const params: Record<string, string> = workspaceKey === null ? {} : { workspaceKey };
             const pending = this.db.prepare(`
                 SELECT content, requested_scope FROM memory_pending_remember_messages
                 WHERE ${where} ORDER BY id ASC
@@ -400,7 +400,7 @@ export class MemoryStore implements IMemoryStore {
                 this.db.prepare(`DELETE FROM memory_pending_remember_messages WHERE ${where}`).run(params);
             }
             return jobId;
-        })();
+        });
     }
 
     pushPendingConsolidate(now: number, target: MemoryTarget): number {

@@ -25,7 +25,7 @@ export async function updateUsageStats(
     const cacheRead = usage.cache_read_input_tokens ?? 0;
 
     // usage_logs 同时记录 sessionId（发送方）和 profileId（thread 维度）
-    await database.create(database.usageLogs, {
+    database.recordUsage({
         date,
         timestamp: now.getTime(),
         agentId: context.agentId,
@@ -42,17 +42,6 @@ export async function updateUsageStats(
         cacheCreationTokens: cacheCreation,
         cacheReadTokens: cacheRead,
     });
-
-    // 累计 token 写到 profile（共享 profile 的 session 共享统计）
-    const tokenUpdate = {
-        inputTokens: database.sequelize.literal(`inputTokens + ${usage.input_tokens}`),
-        outputTokens: database.sequelize.literal(`outputTokens + ${usage.output_tokens}`),
-        totalTokens: database.sequelize.literal(`totalTokens + ${usage.total_tokens}`),
-        lastInputTokens: usage.input_tokens,
-        lastOutputTokens: usage.output_tokens,
-        lastTotalTokens: usage.total_tokens,
-    };
-    await database.update(database.sessionProfile, tokenUpdate, { where: { id: profileId } });
 
     const row = await channelDataService.getSession(dbSessionId);
     if (row && row.channelId === WEB_CHANNEL_ID) {

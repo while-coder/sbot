@@ -207,7 +207,7 @@ export interface IMemoryStore {
     reconcile(): Promise<{ indexed: number; pruned: number }>;
 
     // ── 待处理 job 队列（每轮对话结束抽取、手动整理、手动对账等入队后串行消费） ──
-    // 全部同步：底层 better-sqlite3 是同步 API；MemoryService 依赖
+    // 全部同步：底层 node:sqlite 是同步 API；MemoryService 依赖
     // "push 的 SQL 在 kick 前已落库" 这一点来避免漏单。
 
     /** 暂存一条 remember_memory 消息，等待 turn-end Extract 统一接走。 */

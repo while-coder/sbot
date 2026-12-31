@@ -51,7 +51,7 @@ export class DataRoutes {
         if (!Number.isInteger(profileId) || profileId <= 0) {
             const e: any = new Error(`Invalid profileId "${id}"`); e.status = 400; throw e;
         }
-        const row = await database.findOne<ChannelSessionRow>(database.channelSession, { where: { channelId: WEB_CHANNEL_ID, profileId } });
+        const row = database.get<ChannelSessionRow>("SELECT * FROM channel_session WHERE channelId = ? AND profileId = ?", WEB_CHANNEL_ID, profileId);
         if (!row) { const e: any = new Error(`Profile "${id}" is not bound to a web session`); e.status = 404; throw e; }
         return row;
     }

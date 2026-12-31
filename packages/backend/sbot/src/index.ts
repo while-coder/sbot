@@ -107,7 +107,7 @@ async function main() {
         }
 
         setMaxImageSize(config.settings.maxImageSize);
-        await database.init()
+        database.init();
         config.initializeDefaults();
         initGlobalAgentToolService()
         initGlobalSkillService()

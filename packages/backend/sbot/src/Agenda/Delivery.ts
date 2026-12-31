@@ -21,7 +21,7 @@ async function resolveAgendaDelivery(agendaId: string, channelSessionId: number)
         const hinted = await channelDataService.getSession(channelSessionId);
         if (hinted && await sessionUsesAgenda(hinted, agendaId)) return hinted;
     }
-    for (const candidate of await database.findAll<ChannelSessionRow>(database.channelSession)) {
+    for (const candidate of database.all<ChannelSessionRow>("SELECT * FROM channel_session")) {
         if (await sessionUsesAgenda(candidate, agendaId)) return candidate;
     }
     return null;

@@ -105,7 +105,7 @@ export class ChannelDataService {
             if (id != null) logger.warn(`getSession: invalid id "${id}"`);
             return null;
         }
-        const row = await database.findByPk<ChannelSessionRow>(database.channelSession, pk);
+        const row = database.get<ChannelSessionRow>("SELECT * FROM channel_session WHERE id = ?", pk);
         if (!row) {
             if (throwIfNotFound) throw new Error(`ChannelSession not found: ${pk}`);
             logger.warn(`getSession: id=${pk} not found`);
@@ -114,15 +114,14 @@ export class ChannelDataService {
     }
 
     async listSessionTargets(channelId?: string) {
-        return database.findAll<Pick<ChannelSessionRow, 'id' | 'channelId' | 'sessionId' | 'sessionName' | 'autoSessionName'>>(database.channelSession, {
-            where: channelId ? { channelId } : undefined, attributes: ['id', 'channelId', 'sessionId', 'sessionName', 'autoSessionName'],
-            order: [['id', 'DESC']],
-        });
+        const sql = "SELECT id, channelId, sessionId, sessionName, autoSessionName FROM channel_session";
+        return database.all<Pick<ChannelSessionRow, 'id' | 'channelId' | 'sessionId' | 'sessionName' | 'autoSessionName'>>(
+            sql + (channelId ? " WHERE channelId = ?" : "") + " ORDER BY id DESC", ...(channelId ? [channelId] : []));
     }
 
     async getProfile(id: number): Promise<SessionProfileRow | null> {
         if (id <= 0) return null;
-        return database.findByPk<SessionProfileRow>(database.sessionProfile, id);
+        return database.get<SessionProfileRow>("SELECT * FROM session_profile WHERE id = ?", id);
     }
 
     /** 加载 session + 它指向的 profile + channel 默认，合并出有效配置（profile.field ?? channel.field） */
@@ -184,38 +183,41 @@ export class ChannelDataService {
         if (opts?.autoSessionName != null) sessionData.autoSessionName = opts.autoSessionName;
         if (opts?.sessionAvatar !== undefined) sessionData.avatar = opts.sessionAvatar;
         if (opts?.metadata !== undefined) sessionData.metadata = JSON.stringify(opts.metadata);
-        const [session, sessionCreated] = await database.findOrCreate<ChannelSessionRow>(database.channelSession, {
-            where: { channelId, sessionId },
-            defaults: { ...sessionData, sessionName: opts?.sessionName ?? "", profileId: 0, createdAt: now },
-        });
-
-        if (!sessionCreated) {
-            // 已存在 session：仅更新与传入 sessionData 不同的字段（避免无谓写）
-            const changed: Record<string, any> = {};
-            for (const k of Object.keys(sessionData)) {
-                if (session[k as keyof ChannelSessionRow] !== sessionData[k]) changed[k] = sessionData[k];
-            }
-            if (Object.keys(changed).length > 0) {
-                await database.update(database.channelSession, changed, { where: { channelId, sessionId } });
-                Object.assign(session, changed);
-            }
-        }
-
-        let profile = await this.getProfile(session.profileId);
-        if (!profile) {
-            if (session.profileId > 0) {
-                logger.warn(`ensureSession: configured profileId=${session.profileId} not found for channelId=${channelId}, creating auto profile`);
-            }
-            profile = await database.create<SessionProfileRow>(database.sessionProfile, {
-                name: "",
-                autoForSessionId: session.id,
-                createdAt: now,
+        return database.transaction(() => {
+            const [session, sessionCreated] = database.findOrCreate<ChannelSessionRow>("channel_session", { channelId, sessionId }, {
+                ...sessionData, sessionName: opts?.sessionName ?? "", profileId: 0, createdAt: now,
             });
-            await database.update(database.channelSession, { profileId: profile.id }, { where: { id: session.id } });
-            session.profileId = profile.id;
-        }
 
-        return { session, profile, created: sessionCreated };
+            if (!sessionCreated) {
+                // 已存在 session：仅更新与传入 sessionData 不同的字段（避免无谓写）
+                const changed: Record<string, any> = {};
+                for (const k of Object.keys(sessionData)) {
+                    if (session[k as keyof ChannelSessionRow] !== sessionData[k]) changed[k] = sessionData[k];
+                }
+                if (Object.keys(changed).length > 0) {
+                    database.update("channel_session", session.id, changed);
+                    Object.assign(session, changed);
+                }
+            }
+
+            let profile = session.profileId > 0
+                ? database.get<SessionProfileRow>("SELECT * FROM session_profile WHERE id = ?", session.profileId)
+                : null;
+            if (!profile) {
+                if (session.profileId > 0) {
+                    logger.warn(`ensureSession: configured profileId=${session.profileId} not found for channelId=${channelId}, creating auto profile`);
+                }
+                profile = database.create<SessionProfileRow>("session_profile", {
+                    name: "",
+                    autoForSessionId: session.id,
+                    createdAt: now,
+                });
+                database.update("channel_session", session.id, { profileId: profile.id });
+                session.profileId = profile.id;
+            }
+
+            return { session, profile, created: sessionCreated };
+        });
     }
 
     // ── channel_session CRUD ─────────────────────────────────────────────────
@@ -228,13 +230,12 @@ export class ChannelDataService {
      * Profile 字段值的语义：null = 沿用 channel 默认；非 null = profile 已覆盖。
      */
     async listSessions(channelId?: string): Promise<ChannelSessionWithProfile[]> {
-        const where = channelId ? { channelId } : undefined;
-        const sessions = await database.findAll<ChannelSessionRow>(database.channelSession, { where });
+        const sessions = channelId
+            ? database.all<ChannelSessionRow>("SELECT * FROM channel_session WHERE channelId = ?", channelId)
+            : database.all<ChannelSessionRow>("SELECT * FROM channel_session");
         if (sessions.length === 0) return [];
         const profileIds = [...new Set(sessions.map(s => s.profileId))];
-        const profiles = await database.findAll<SessionProfileRow>(database.sessionProfile, {
-            where: { id: profileIds },
-        });
+        const profiles = database.all<SessionProfileRow>(`SELECT * FROM session_profile WHERE id IN (${profileIds.map(() => "?").join(", ")})`, ...profileIds);
         const profileMap = new Map(profiles.map(p => [p.id, p]));
         return sessions.map(s => {
             const p = profileMap.get(s.profileId);
@@ -284,7 +285,7 @@ export class ChannelDataService {
             update.profileId = targetId;
         }
         if (Object.keys(update).length === 0) return;
-        await database.update(database.channelSession, update, { where: { id } });
+        database.update("channel_session", id, update);
     }
 
     /**
@@ -294,8 +295,8 @@ export class ChannelDataService {
      * 注：profile 引用的 agenda/memory 模板数据归 admin 管理，这里不动。
      */
     async deleteSession(id: number): Promise<void> {
-        await database.destroy(database.sessionProfile, { where: { autoForSessionId: id } });
-        await database.destroy(database.channelSession, { where: { id } });
+        database.run("DELETE FROM session_profile WHERE autoForSessionId = ?", id);
+        database.run("DELETE FROM channel_session WHERE id = ?", id);
         scratchpadDisposeSession(config.getScratchpadDir(), id);
     }
 
@@ -303,9 +304,9 @@ export class ChannelDataService {
 
     /** 列出所有 visible profile（autoForSessionId == null），并附 sessionCount */
     async listVisibleProfiles(): Promise<Array<SessionProfileRow & { sessionCount: number }>> {
-        const profiles = await database.findAll<SessionProfileRow>(database.sessionProfile, { where: { autoForSessionId: null } });
+        const profiles = database.all<SessionProfileRow>("SELECT * FROM session_profile WHERE autoForSessionId IS NULL");
         return Promise.all(profiles.map(async p => {
-            const sessionCount = await database.count(database.channelSession, { where: { profileId: p.id } });
+            const sessionCount = database.sessionCount(p.id);
             return { ...p, sessionCount };
         }));
     }
@@ -314,12 +315,12 @@ export class ChannelDataService {
     async getVisibleProfileWithSessions(id: number): Promise<(SessionProfileRow & { sessions: ChannelSessionRow[] }) | null> {
         const profile = await this.getProfile(id);
         if (!profile) return null;
-        const sessions = await database.findAll<ChannelSessionRow>(database.channelSession, { where: { profileId: id } });
+        const sessions = database.all<ChannelSessionRow>("SELECT * FROM channel_session WHERE profileId = ?", id);
         return { ...profile, sessions };
     }
 
     async createVisibleProfile(name: string): Promise<SessionProfileRow> {
-        return database.create<SessionProfileRow>(database.sessionProfile, {
+        return database.create<SessionProfileRow>("session_profile", {
             name: String(name),
             autoForSessionId: null,
             createdAt: Date.now(),
@@ -355,7 +356,7 @@ export class ChannelDataService {
             agenda: agendaRef,
         });
         if (Object.keys(update).length === 0) return;
-        await database.update(database.sessionProfile, update, { where: { id } });
+        database.update("session_profile", id, update);
     }
 
     /** 仅删 visible profile，校验：非 auto + 无 session 引用 */
@@ -363,9 +364,9 @@ export class ChannelDataService {
         const profile = await this.getProfile(id);
         if (!profile) throw new Error(`Profile id=${id} not found`);
         if (profile.autoForSessionId != null) throw new Error("Cannot delete an auto profile directly");
-        const refCount = await database.count(database.channelSession, { where: { profileId: id } });
+        const refCount = database.sessionCount(id);
         if (refCount > 0) throw new Error(`Profile id=${id} is still referenced by ${refCount} session(s)`);
-        await database.destroy(database.sessionProfile, { where: { id } });
+        database.run("DELETE FROM session_profile WHERE id = ?", id);
     }
 
     // ── profile/session 切换 ─────────────────────────────────────────────────
@@ -375,7 +376,7 @@ export class ChannelDataService {
         const session = await this.getSession(sessionId, true);
         const current = await this.getProfile(session!.profileId);
         const profileName = (name && name.trim()) || `${session!.sessionName || session!.sessionId}-profile`;
-        const created = await database.create<SessionProfileRow>(database.sessionProfile, {
+        const created = database.create<SessionProfileRow>("session_profile", {
             name: profileName,
             autoForSessionId: null,
             agentId: current?.agentId ?? null,
@@ -398,22 +399,22 @@ export class ChannelDataService {
             agenda: current?.agenda ?? null,
             createdAt: Date.now(),
         });
-        await database.update(database.channelSession, { profileId: created.id }, { where: { id: sessionId } });
+        database.update("channel_session", sessionId, { profileId: created.id });
         return { profileId: created.id };
     }
 
     /** 切回独立：session.profileId 指回 session 自己的 auto profile（不存在则补建） */
     async detachToAutoProfile(sessionId: number): Promise<{ profileId: number }> {
         const session = await this.getSession(sessionId, true);
-        let auto = await database.findOne<SessionProfileRow>(database.sessionProfile, { where: { autoForSessionId: sessionId } });
+        let auto = database.get<SessionProfileRow>("SELECT * FROM session_profile WHERE autoForSessionId = ?", sessionId);
         if (!auto) {
-            auto = await database.create<SessionProfileRow>(database.sessionProfile, {
+            auto = database.create<SessionProfileRow>("session_profile", {
                 name: "",
                 autoForSessionId: sessionId,
                 createdAt: Date.now(),
             });
         }
-        await database.update(database.channelSession, { profileId: auto.id }, { where: { id: session!.id } });
+        database.update("channel_session", session!.id, { profileId: auto.id });
         return { profileId: auto.id };
     }
 
@@ -426,24 +427,23 @@ export class ChannelDataService {
      * 注：profile 引用的 agenda/memory 模板数据归 admin 管理，这里不动。
      */
     async deleteChannel(channelId: string): Promise<void> {
-        const sessions = await database.findAll<ChannelSessionRow>(database.channelSession, { where: { channelId } });
-        const sessionIds = sessions.map(s => s.id);
-        if (sessionIds.length > 0) {
-            await database.destroy(database.sessionProfile, { where: { autoForSessionId: sessionIds } });
-        }
-        await database.destroy(database.channelSession, { where: { channelId } });
-        await database.destroy(database.channelUser, { where: { channelId } });
+        database.transaction(() => {
+            database.run("DELETE FROM session_profile WHERE autoForSessionId IN (SELECT id FROM channel_session WHERE channelId = ?)", channelId);
+            database.run("DELETE FROM channel_session WHERE channelId = ?", channelId);
+            database.run("DELETE FROM channel_user WHERE channelId = ?", channelId);
+        });
     }
 
     // ── channel_user CRUD ────────────────────────────────────────────────────
 
     async listChannelUsers(channelId?: string): Promise<ChannelUserRow[]> {
-        const where = channelId ? { channelId } : undefined;
-        return database.findAll<ChannelUserRow>(database.channelUser, { where });
+        return channelId
+            ? database.all<ChannelUserRow>("SELECT * FROM channel_user WHERE channelId = ?", channelId)
+            : database.all<ChannelUserRow>("SELECT * FROM channel_user");
     }
 
     async deleteChannelUser(id: number): Promise<void> {
-        await database.destroy(database.channelUser, { where: { id } });
+        database.run("DELETE FROM channel_user WHERE id = ?", id);
     }
 
     // ── web session（admin 内置 web channel 的简化入口）─────────────────────
@@ -452,9 +452,7 @@ export class ChannelDataService {
     async getWebSessionByProfileId(profileId: string | number, webChannelId: string): Promise<ChannelSessionRow | null> {
         const pid = Number(profileId);
         if (!Number.isInteger(pid) || pid <= 0) return null;
-        return database.findOne<ChannelSessionRow>(database.channelSession, {
-            where: { channelId: webChannelId, profileId: pid },
-        });
+        return database.get<ChannelSessionRow>("SELECT * FROM channel_session WHERE channelId = ? AND profileId = ?", webChannelId, pid);
     }
 
     /** admin 新建 web session：ensure + 立即写一组初始 profile 字段 */
@@ -462,7 +460,7 @@ export class ChannelDataService {
         const { session, profile } = await this.ensureSession(webChannelId, sessionId, {
             sessionName: body.name ?? "",
         });
-        await database.update(database.sessionProfile, {
+        database.update("session_profile", profile.id, {
             agentId: body.agent || null,
             saver: body.saver || null,
             workPath: body.workPath ?? null,
@@ -476,14 +474,14 @@ export class ChannelDataService {
             intentThreshold: body.intentThreshold ?? null,
             memory: normalizeRef(body.memory),
             agenda: normalizeRef(body.agenda),
-        }, { where: { id: profile.id } });
+        });
         return { session, profile };
     }
 
     /** admin 改 web session：name 写 session，其他字段写 profile */
     async updateWebSession(existing: ChannelSessionRow, body: Record<string, any>): Promise<{ profileId: number }> {
         if (body.name !== undefined) {
-            await database.update(database.channelSession, { sessionName: body.name }, { where: { id: existing.id } });
+            database.update("channel_session", existing.id, { sessionName: body.name });
         }
         const profile = await this.getProfile(existing.profileId);
         if (!profile) throw new Error(`Session "${existing.id}" has no associated profile`);
@@ -502,7 +500,7 @@ export class ChannelDataService {
         if (body.memory !== undefined) profileUpdate.memory = normalizeRef(body.memory);
         if (body.agenda !== undefined) profileUpdate.agenda = normalizeRef(body.agenda);
         if (Object.keys(profileUpdate).length > 0) {
-            await database.update(database.sessionProfile, profileUpdate, { where: { id: profile.id } });
+            database.update("session_profile", profile.id, profileUpdate);
         }
         return { profileId: profile.id };
     }
@@ -523,11 +521,9 @@ export class ChannelDataService {
     async cleanupOrphans(opts: { dryRun?: boolean } = {}): Promise<CleanupReport> {
         const dryRun = !!opts.dryRun;
 
-        const [allSessions, allProfiles, allChannelUsers] = await Promise.all([
-            database.findAll<ChannelSessionRow>(database.channelSession),
-            database.findAll<SessionProfileRow>(database.sessionProfile),
-            database.findAll<ChannelUserRow>(database.channelUser),
-        ]);
+        const allSessions = database.all<ChannelSessionRow>("SELECT * FROM channel_session");
+        const allProfiles = database.all<SessionProfileRow>("SELECT * FROM session_profile");
+        const allChannelUsers = database.all<ChannelUserRow>("SELECT * FROM channel_user");
 
         const sessionIds = new Set(allSessions.map(s => s.id));
         const configChannelIds = new Set(Object.keys(config.settings.channels || {}));
@@ -564,9 +560,9 @@ export class ChannelDataService {
             // Step 2：剩下的孤儿 auto profile（指向从未存在的 sessionId）
             for (const p of orphanAutoProfiles) {
                 if (orphanChannelSessionIds.has(p.autoForSessionId!)) continue; // 已被 Step 1 清
-                const stillExists = await database.findByPk<SessionProfileRow>(database.sessionProfile, p.id);
+                const stillExists = database.get<SessionProfileRow>("SELECT * FROM session_profile WHERE id = ?", p.id);
                 if (!stillExists) continue;
-                await database.destroy(database.sessionProfile, { where: { id: p.id } });
+                database.run("DELETE FROM session_profile WHERE id = ?", p.id);
             }
 
             const counts = {

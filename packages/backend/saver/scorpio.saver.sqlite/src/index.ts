@@ -17,3 +17,4 @@ export function registerSqliteSaverProvider(registry: SaverProviderRegistry = sa
 }
 
 export { AgentSqliteSaver } from "./AgentSqliteSaver";
+export { openSqlite, sqliteTransaction } from "./sqlite";

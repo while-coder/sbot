@@ -335,9 +335,7 @@ export class SbotSessionManager extends SessionManager {
     async getWebSessionStatus(threadId: string): Promise<SessionInfo | undefined> {
         const active = this.getInfo(threadId);
         if (active?.pendingAsk || active?.pendingApproval) return active;
-        const row = await database.findOne<ChannelSessionRow>(database.channelSession, {
-            where: { channelId: WEB_CHANNEL_ID, profileId: threadId },
-        });
+        const row = database.get<ChannelSessionRow>("SELECT * FROM channel_session WHERE channelId = ? AND profileId = ?", WEB_CHANNEL_ID, threadId);
         if (!row) return active;
         const effective = await channelDataService.getEffective(row.id, true);
         const { saver } = effective.resolved;

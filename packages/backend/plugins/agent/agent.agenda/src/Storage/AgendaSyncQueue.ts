@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
-import Database from "better-sqlite3";
+import type { DatabaseSync } from "node:sqlite";
+import { openSqlite } from "scorpio.saver.sqlite";
 import type { ChatMessage } from "scorpio.ai";
 import { ERROR_MESSAGE_MAX_LEN, PENDING_JOB_LIST_HARD_CAP } from "../limits";
 
@@ -19,17 +20,16 @@ export interface PendingAgendaJobRow {
 
 /** Persistent conversation extraction queue, separate from scheduled tasks and run history. */
 export class AgendaSyncQueue {
-    private connection?: Database.Database;
+    private connection?: DatabaseSync;
     private closed = false;
 
     constructor(private readonly file: string) {}
 
-    private get db(): Database.Database {
+    private get db(): DatabaseSync {
         if (this.closed) throw new Error("Agenda sync queue has been disposed");
         if (!this.connection) {
             mkdirSync(path.dirname(this.file), { recursive: true });
-            const db = new Database(this.file);
-            db.pragma("journal_mode = WAL");
+            const db = openSqlite(this.file);
             db.exec(`
                 CREATE TABLE IF NOT EXISTS agenda_pending_jobs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,

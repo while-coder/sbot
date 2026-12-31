@@ -8,13 +8,12 @@
     "build": "rimraf dist && tsc -b --force && node scripts/copy-assets.cjs"
   },
   "dependencies": {
-    "better-sqlite3": "catalog:",
     "scorpio.ai": "workspace:*",
+    "scorpio.saver.sqlite": "workspace:*",
     "scorpio.di": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "catalog:",
     "@types/node": "catalog:",
     "rimraf": "catalog:",
     "typescript": "catalog:"

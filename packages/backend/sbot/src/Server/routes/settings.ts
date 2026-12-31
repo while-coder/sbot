@@ -142,10 +142,7 @@ export class SettingsRoutes {
             getSettings,
         });
         app.get('/api/profiles', api(async () => {
-            const rows = await database.findAll<ChannelSessionRow>(database.channelSession, {
-                where: { channelId: WEB_CHANNEL_ID },
-                order: [['createdAt', 'DESC']],
-            });
+            const rows = database.all<ChannelSessionRow>("SELECT * FROM channel_session WHERE channelId = ? ORDER BY createdAt DESC", WEB_CHANNEL_ID);
             const channel = config.getChannel(WEB_CHANNEL_ID);
             const result: any[] = [];
             const seenProfileIds = new Set<number>();

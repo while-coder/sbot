@@ -57,7 +57,7 @@ class HttpServer {
             await channelManager.dispose();
             ptyService.dispose();
             await closeServer;
-            await database.sequelize.close();
+            database.close();
             logger.info('All services stopped');
         } catch (e: any) {
             logger.error(`Shutdown error: ${e?.message ?? e}`);

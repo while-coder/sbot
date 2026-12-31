@@ -1,4 +1,5 @@
-import Database from "better-sqlite3";
+import type { DatabaseSync } from "node:sqlite";
+import { openSqlite, sqliteTransaction } from "./sqlite";
 import { existsSync, mkdirSync } from "fs";
 import { dirname } from "path";
 import {
@@ -17,7 +18,7 @@ import { formatSaverError, type SaverLogger, type SaverLoggerService } from "sco
 // ─────────────────────────────────────────────────────────────────────────────
 
 export class AgentSqliteSaver implements IAgentSaverService {
-    private _db: Database.Database | undefined;
+    private _db: DatabaseSync | undefined;
     private readonly dbPath: string;
     private logger?: SaverLogger;
 
@@ -29,12 +30,11 @@ export class AgentSqliteSaver implements IAgentSaverService {
         this.logger = loggerService?.getLogger("AgentSqliteSaver");
     }
 
-    private get db(): Database.Database {
+    private get db(): DatabaseSync {
         if (!this._db) {
             const dir = dirname(this.dbPath);
             if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-            this._db = new Database(this.dbPath);
-            this._db.pragma("journal_mode = WAL");
+            this._db = openSqlite(this.dbPath);
             this._db.exec(`
                 CREATE TABLE IF NOT EXISTS messages (
                     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -124,7 +124,7 @@ export class AgentSqliteSaver implements IAgentSaverService {
 
     async applyCompaction(compactedIds: number[], summary: NewStoredMessage): Promise<void> {
         if (compactedIds.length === 0) return;
-        const txn = this.db.transaction(() => {
+        sqliteTransaction(this.db, () => {
             const placeholders = compactedIds.map(() => '?').join(',');
             this.db.prepare(`UPDATE messages SET kind = 'archive' WHERE id IN (${placeholders})`).run(...compactedIds);
             this.db.prepare("INSERT INTO messages (data, created_at, think_id, kind, task_id) VALUES (?, ?, ?, ?, ?)")
@@ -136,7 +136,6 @@ export class AgentSqliteSaver implements IAgentSaverService {
                     summary.taskId ?? null,
                 );
         });
-        txn();
     }
 
     async clearMessages(): Promise<void> {
@@ -212,7 +211,7 @@ export class AgentSqliteSaver implements IAgentSaverService {
 
     async applyTaskCompaction(taskId: string, compactedIds: number[], summary: NewStoredMessage): Promise<void> {
         if (compactedIds.length === 0) return;
-        const txn = this.db.transaction(() => {
+        sqliteTransaction(this.db, () => {
             const placeholders = compactedIds.map(() => '?').join(',');
             this.db.prepare(`UPDATE tasks SET kind = 'archive' WHERE task_id = ? AND id IN (${placeholders})`).run(taskId, ...compactedIds);
             this.db.prepare("INSERT INTO tasks (task_id, data, created_at, think_id, kind) VALUES (?, ?, ?, ?, ?)")
@@ -224,15 +223,13 @@ export class AgentSqliteSaver implements IAgentSaverService {
                     summary.kind,
                 );
         });
-        txn();
     }
 
     async clearTask(taskId: string): Promise<void> {
-        const txn = this.db.transaction(() => {
+        sqliteTransaction(this.db, () => {
             this.db.prepare("DELETE FROM tasks WHERE task_id = ?").run(taskId);
             this.db.prepare("DELETE FROM task_metadata WHERE task_id = ?").run(taskId);
         });
-        txn();
     }
 
     async getTaskMetadata(taskId: string, key: string): Promise<string | undefined> {

@@ -203,7 +203,7 @@ const MEMORY_SCOPE_WRITER_INSTRUCTION = [
  * 互斥模型（参考 HistoryManager.ExecuteCommand / CheckExecuteCommand）：
  * - 每个 memoryId 一个 MemoryService 实例（pool 维护）
  * - 多 session 同时 extractFromConversation：push 互不阻塞，kick 后 checkJobs 串行 drain
- * - 单标志 isRunning 即可：单线程 JS + 同步 better-sqlite3 + microtask FIFO 保证
+ * - 单标志 isRunning 即可：单线程 JS + 同步 node:sqlite + microtask FIFO 保证
  *   "push 在 drain 退出后必然能再次 kick 起一轮"，不需要 pendingWakeup 这种二级标志
  */
 export class MemoryService {

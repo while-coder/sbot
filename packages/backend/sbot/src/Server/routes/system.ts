@@ -1,7 +1,6 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { Op } from 'sequelize';
 import { config } from '../../Core/Config';
 import { LoggerService } from '../../Core/LoggerService';
 import { refreshGlobalSkillService } from '../../Agent/GlobalSkillService';
@@ -22,11 +21,17 @@ function parseUsageTime(v: unknown, def: number): number {
     return Number.isFinite(n) && /^\d+$/.test(s) ? n : new Date(s).getTime() || def;
 }
 
-function applyUsageFilters(where: Record<string, any>, query: Record<string, any>): void {
+function usageFilter(start: number, end: number, query: Record<string, unknown>) {
+    const clauses = ["timestamp >= ?", "timestamp < ?"];
+    const args: (string | number)[] = [start, end];
     for (const key of ['agentId', 'modelId', 'provider', 'channelId'] as const) {
         const value = query[key];
-        if (typeof value === 'string' && value) where[key] = value;
+        if (typeof value === 'string' && value) {
+            clauses.push(key + " = ?");
+            args.push(value);
+        }
     }
+    return { where: clauses.join(" AND "), args };
 }
 
 type UsageAggregate = {
@@ -115,13 +120,9 @@ export class SystemRoutes {
             const endMs = parseUsageTime(req.query.end, now);
             const startMs = parseUsageTime(req.query.start, now - 30 * 24 * 3600_000);
             const granularity = req.query.granularity === 'hourly' ? 'hourly' : 'daily';
-            const where: any = { timestamp: { [Op.gte]: startMs, [Op.lt]: endMs } };
-            applyUsageFilters(where, req.query);
+            const { where, args } = usageFilter(startMs, endMs, req.query);
 
-            const rows = await database.findAll<UsageLogRow>(database.usageLogs, {
-                where,
-                order: [['timestamp', 'ASC']],
-            });
+            const rows = database.all<UsageLogRow>(`SELECT * FROM usage_logs WHERE ${where} ORDER BY timestamp ASC`, ...args);
 
             type Breakdown = UsageAggregate & { key: string; label: string };
             type TrendBucket = UsageAggregate & { date?: string; hour?: string; startMs: number; endMs: number };
@@ -173,11 +174,10 @@ export class SystemRoutes {
             }
 
             // 筛选项只受时间范围影响，避免选择某项后其他候选项消失。
-            const optionRows = await database.findAll<UsageLogRow>(database.usageLogs, {
-                where: { timestamp: { [Op.gte]: startMs, [Op.lt]: endMs } },
-                attributes: ['agentId', 'agentName', 'modelId', 'modelName', 'provider', 'channelId'],
-                group: ['agentId', 'agentName', 'modelId', 'modelName', 'provider', 'channelId'],
-            });
+            const optionRows = database.all<UsageLogRow>(`
+                SELECT DISTINCT agentId, agentName, modelId, modelName, provider, channelId
+                FROM usage_logs WHERE timestamp >= ? AND timestamp < ?
+            `, startMs, endMs);
 
             const agents = new Map<string, string>();
             const models = new Map<string, string>();
@@ -215,16 +215,11 @@ export class SystemRoutes {
             const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
             const offset = Math.max(Number(req.query.offset) || 0, 0);
 
-            const where: any = { timestamp: { [Op.gte]: startMs, [Op.lt]: endMs } };
-            applyUsageFilters(where, req.query);
+            const { where, args } = usageFilter(startMs, endMs, req.query);
 
-            const total = await database.count(database.usageLogs, { where });
-            const rows = await database.findAll<UsageLogRow>(database.usageLogs, {
-                where,
-                order: [['timestamp', 'DESC']],
-                limit,
-                offset,
-            });
+            const total = database.get<{ count: number }>(`SELECT COUNT(*) AS count FROM usage_logs WHERE ${where}`, ...args)!.count;
+            const rows = database.all<UsageLogRow>(
+                `SELECT * FROM usage_logs WHERE ${where} ORDER BY timestamp DESC LIMIT ? OFFSET ?`, ...args, limit, offset);
             return { rows, total };
         }));
 
@@ -233,7 +228,7 @@ export class SystemRoutes {
             const threads = (req.query.threads as string || '').split(',').filter(Boolean);
             const sessions = (req.query.sessions as string || '').split(',').filter(Boolean);
             const result: Record<string, any> = {};
-            if (threads.length > 0) Object.assign(result, await database.loadThreadUsages(threads));
+            if (threads.length > 0) Object.assign(result, database.loadThreadUsages(threads));
             for (const sid of sessions) {
                 const profileId = Number(sid);
                 const profile = Number.isInteger(profileId) && profileId > 0 ? await channelDataService.getProfile(profileId) : null;

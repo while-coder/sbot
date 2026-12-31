@@ -15,12 +15,6 @@ export function throwBad(msg: string): never {
     const e: any = new Error(msg); e.status = 400; throw e;
 }
 
-/** 兼容 sequelize Model 与 plain 对象，统一转 JSON 可序列化的纯对象 */
-export function toPlain<T>(row: T): T {
-    const r = row as { toJSON?: () => T };
-    return typeof r.toJSON === 'function' ? r.toJSON() : row;
-}
-
 /** 目录优先、再按名称排序 */
 export function dirFirstByName(a: { isDirectory(): boolean; name: string }, b: { isDirectory(): boolean; name: string }) {
     if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;

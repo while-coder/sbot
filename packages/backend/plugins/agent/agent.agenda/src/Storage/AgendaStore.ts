@@ -2,7 +2,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import path from "node:path";
-import Database from "better-sqlite3";
+import type { DatabaseSync } from "node:sqlite";
+import { openSqlite, sqliteTransaction } from "scorpio.saver.sqlite";
 import { DEFAULT_TRIGGER_FIRES_LIMIT, MAX_TRIGGER_FIRES_PER_ITEM } from "../limits";
 import { AgendaStatus, type AgendaItem, type AgendaTriggerFire } from "../types";
 import { AgendaSyncQueue } from "./AgendaSyncQueue";
@@ -20,7 +21,7 @@ function readItem({ schedule, ...item }: ItemRow): AgendaItem {
 }
 
 export class AgendaStore implements IAgendaStore {
-    private connection?: Database.Database;
+    private connection?: DatabaseSync;
     private disposed = false;
     private lock = Promise.resolve();
     private readonly lockContext = new AsyncLocalStorage<{ active: boolean }>();
@@ -31,13 +32,11 @@ export class AgendaStore implements IAgendaStore {
         this.syncQueue = new AgendaSyncQueue(dbPath + ".sync");
     }
 
-    private get db(): Database.Database {
+    private get db(): DatabaseSync {
         if (this.disposed) throw new Error("AgendaStore has been disposed");
         if (!this.connection) {
             mkdirSync(path.dirname(this.dbPath), { recursive: true });
-            const db = new Database(this.dbPath);
-            db.pragma("journal_mode = WAL");
-            db.pragma("foreign_keys = ON");
+            const db = openSqlite(this.dbPath);
             db.exec(`
                 CREATE TABLE IF NOT EXISTS items (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -117,8 +116,9 @@ export class AgendaStore implements IAgendaStore {
             if (!existsSync(this.dbPath)) return null;
             const keys = ITEM_FIELDS.filter(key => fields[key] !== undefined);
             if (keys.length > 0) {
-                this.db.prepare(`UPDATE items SET ${keys.map(key => `${key} = @${key}`).join(", ")} WHERE id = @id`)
-                    .run({ ...fields, id: itemId, schedule: fields.schedule && JSON.stringify(fields.schedule) });
+                const values = keys.map(key => key === "schedule" ? JSON.stringify(fields.schedule) : fields[key]!);
+                this.db.prepare(`UPDATE items SET ${keys.map(key => `${key} = ?`).join(", ")} WHERE id = ?`)
+                    .run(...values, itemId);
             }
             return this.findItem(itemId);
         });
@@ -127,7 +127,7 @@ export class AgendaStore implements IAgendaStore {
     async insertTriggerFire(fire: Omit<AgendaTriggerFire, "id">): Promise<void> {
         await this.runExclusive(() => {
             if (!existsSync(this.dbPath)) return;
-            this.db.transaction(() => {
+            sqliteTransaction(this.db, () => {
                 this.db.prepare(`
                     INSERT INTO trigger_fire (itemId, scheduledAt, firedAt, delivered, action, message)
                     SELECT @itemId, @scheduledAt, @firedAt, @delivered, @action, @message
@@ -139,7 +139,7 @@ export class AgendaStore implements IAgendaStore {
                         ORDER BY firedAt DESC, id DESC LIMIT -1 OFFSET @limit
                     )
                 `).run({ itemId: fire.itemId, limit: MAX_TRIGGER_FIRES_PER_ITEM });
-            })();
+            });
         });
     }
 

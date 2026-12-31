@@ -36,9 +36,7 @@ export class WebService implements IChannelService {
         if (rawProfileId === undefined || rawProfileId === null || rawProfileId === '') throw new Error('profileId is required');
         const profileId = Number(rawProfileId);
         if (!Number.isInteger(profileId) || profileId <= 0) throw new Error('Invalid profileId');
-        const session = await database.findOne<ChannelSessionRow>(database.channelSession, {
-            where: { channelId: WEB_CHANNEL_ID, profileId },
-        });
+        const session = database.get<ChannelSessionRow>("SELECT * FROM channel_session WHERE channelId = ? AND profileId = ?", WEB_CHANNEL_ID, profileId);
         if (!session) throw new Error(`profileId ${profileId} is not bound to a web session`);
         return { session, profileId: String(session.profileId), channelSessionId: session.sessionId };
     }
@@ -218,9 +216,7 @@ export class WebService implements IChannelService {
      * Saver 落库保证刷新后仍可见；广播让在线客户端立刻显示。两步彼此独立，单边失败不影响另一边。
      */
     private async pushOutgoing(sessionId: string, content: string): Promise<void> {
-        const row = await database.findOne<ChannelSessionRow>(database.channelSession, {
-            where: { channelId: WEB_CHANNEL_ID, sessionId },
-        });
+        const row = database.get<ChannelSessionRow>("SELECT * FROM channel_session WHERE channelId = ? AND sessionId = ?", WEB_CHANNEL_ID, sessionId);
         if (!row) {
             logger.warn(`pushOutgoing: web session not found (sessionId=${sessionId})`);
             return;

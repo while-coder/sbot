@@ -16,13 +16,11 @@ catalog:
   '@tiptap/extension-placeholder': ^3.26.1
   '@tiptap/starter-kit': ^3.26.1
   '@tiptap/vue-3': ^3.26.1
-  '@types/better-sqlite3': ^7.6.13
   '@types/node': ^25.9.3
   '@types/uuid': ^11.0.0
   '@types/ws': ^8.18.1
   '@vitejs/plugin-vue': ^6.0.7
   axios: ^1.18.0
-  better-sqlite3: ^12.11.1
   commander: ^15.0.0
   cron: ^4.4.0
   marked: ^18.0.5

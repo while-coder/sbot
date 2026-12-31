@@ -1,6 +1,7 @@
 import path from "path";
 import { mkdirSync } from "fs";
-import Database from "better-sqlite3";
+import type { DatabaseSync } from "node:sqlite";
+import { openSqlite, sqliteTransaction } from "scorpio.saver.sqlite";
 
 const BM25_WEIGHT = 0.3;
 const SUBSTRING_WEIGHT = 0.2;
@@ -10,13 +11,12 @@ const MIN_SCORE = 0.15;
 const BM25_NORM_SCALE = 3;
 
 export class MemorySearchIndex {
-    private readonly db: Database.Database;
+    private readonly db: DatabaseSync;
     private disposed = false;
 
     constructor(cachePath: string) {
         mkdirSync(cachePath, { recursive: true });
-        this.db = new Database(path.join(cachePath, "searcher.sqlite"));
-        this.db.pragma("journal_mode = WAL");
+        this.db = openSqlite(path.join(cachePath, "searcher.sqlite"));
         this.initSchema();
     }
 
@@ -113,21 +113,20 @@ export class MemorySearchIndex {
             ON CONFLICT(key) DO NOTHING
         `);
         const delByKey = this.db.prepare(`DELETE FROM docs WHERE key = ?`);
-        const tx = this.db.transaction(() => {
+        sqliteTransaction(this.db, () => {
             for (const t of seen) upsert.run(t, indexText(t));
             const all = this.db.prepare(`SELECT key FROM docs`).all() as Array<{ key: string }>;
             for (const r of all) {
                 if (!seen.has(r.key)) delByKey.run(r.key);
             }
         });
-        tx();
     }
 
     private initSchema(): void {
         // v1：docs.text 从「原文」改为「CJK 逐字拆开的索引文本」。
         // 旧行的 FTS 内容是未拆分形式，ON CONFLICT DO NOTHING 不会重写，
         // 直接重建 docs/docs_fts。
-        const version = this.db.pragma("user_version", { simple: true }) as number;
+        const version = Number(this.db.prepare("PRAGMA user_version").get()!.user_version);
         if (version < 1) {
             this.db.exec(`
                 DROP TRIGGER IF EXISTS docs_ai;
@@ -162,7 +161,7 @@ export class MemorySearchIndex {
                 INSERT INTO docs_fts(rowid, text) VALUES (NEW.rowid, NEW.text);
             END;
         `);
-        this.db.pragma(`user_version = 1`);
+        this.db.exec("PRAGMA user_version = 1");
     }
 }
 
