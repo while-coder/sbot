@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiFetch } from '@/shared/api'
 import { store } from '@/shared/store'
 import { profileManager } from '@/managers/profileManager'
 import { settingsManager } from '@/managers/settingsManager'
+import { mcpManager } from '@/managers/mcpManager'
 import { modelManager } from '@/managers/modelManager'
 import { saverManager } from '@/managers/saverManager'
 import { SButton, SModal, SInput, STextarea, SSelect, SFormItem, SFormSection, SCollapse, SCollapseItem, SPageToolbar, SPageContent, SEntityList, STab, STabs, toast, confirm } from '@qingfeng346/ui-kit'
@@ -420,6 +421,29 @@ const emptyChannelForm = (type = ''): ChannelConfig => ({
   mergeWindow: 0,
 })
 const form = ref(emptyChannelForm())
+const mcpServers = computed(() => mcpManager.list.value.filter(m => m.source === '全局'))
+const mcpTools = ref<{ name: string; description?: string; parameters: Record<string, unknown> }[]>([])
+const selectedMcpTool = computed(() => mcpTools.value.find(tool => tool.name === form.value.config.tool))
+const loadingTools = ref(false)
+const editingMcp = computed(() => showModal.value && form.value.type === 'mcp')
+watch(editingMcp, active => {
+  if (active) mcpManager.ensure().catch(e => toast.show('error', e.message))
+})
+watch(() => editingMcp.value && form.value.config.serverId, async (id, _, onCleanup) => {
+  mcpTools.value = []
+  loadingTools.value = !!id
+  if (!id) return
+  let stale = false
+  onCleanup(() => { stale = true })
+  try {
+    const res = await apiFetch(`/api/mcp/${encodeURIComponent(id)}/details`)
+    if (!stale) mcpTools.value = res.data?.tools ?? []
+  } catch (e: any) {
+    if (!stale) toast.show('error', e.message)
+  } finally {
+    if (!stale) loadingTools.value = false
+  }
+})
 const configureOnSave = ref(false)
 const savedFeishuId = computed(() => {
   const id = editingId.value
@@ -675,6 +699,10 @@ async function save(configureAccount = false) {
   if (!notifyOnly.value && !isWebForm.value && formToolsMode.value === 'whitelist' && formTools.value.length === 0) { toast.show('error', t('channels.tools_whitelist_empty')); return }
   if (!notifyOnly.value && !isWebForm.value && formTriggerToolsMode.value === 'whitelist' && formTriggerTools.value.length === 0) { toast.show('error', t('channels.tools_whitelist_empty')); return }
   try {
+    if (editingMcp.value) {
+      const args = JSON.parse(form.value.config.template)
+      if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error(t('channels.mcp_object'))
+    }
     const processedConfig: Record<string, any> = {}
     const schema = currentSchema.value
     for (const [key, val] of Object.entries(form.value.config)) {
@@ -931,7 +959,26 @@ async function refresh() {
             </SFormItem>
           </SFormSection>
 
-          <SFormSection v-if="Object.keys(currentSchema).length > 0" :title="t('channels.section_plugin')">
+          <SFormSection v-if="editingMcp" :title="t('channels.section_plugin')">
+            <SFormItem :label="t('channels.mcp_server') + ' *'" :hint="mcpServers.length ? '' : t('channels.mcp_empty')">
+              <SSelect v-model:value="form.config.serverId" @change="form.config.tool = ''"
+                :options="mcpServers.map(m => ({ value: m.id, label: m.name }))" />
+            </SFormItem>
+            <SFormItem :label="t('channels.mcp_tool') + ' *'"
+              :hint="loadingTools ? t('mcp.connecting') : form.config.serverId && !mcpTools.length ? t('mcp.no_tools') : selectedMcpTool?.description">
+              <SSelect v-model:value="form.config.tool" :disabled="!mcpTools.length"
+                :options="mcpTools.map(tool => ({ value: tool.name, label: tool.name }))" />
+            </SFormItem>
+            <details v-if="selectedMcpTool" class="mcp-parameters">
+              <summary>{{ t('channels.mcp_schema') }}</summary>
+              <pre>{{ JSON.stringify(selectedMcpTool.parameters, null, 2) }}</pre>
+            </details>
+            <SFormItem :label="t('channels.mcp_template') + ' *'" :hint="t('channels.mcp_hint', { text: '{{text}}' })">
+              <STextarea v-model:value="form.config.template" :rows="6" resize="vertical"
+                :placeholder="JSON.stringify({ text: '{{text}}' }, null, 2)" />
+            </SFormItem>
+          </SFormSection>
+          <SFormSection v-else-if="Object.keys(currentSchema).length > 0" :title="t('channels.section_plugin')">
             <template v-for="[key, field] in visibleSchemaEntries" :key="key">
               <SFormItem v-if="field.type === 'qrcode'" :label="field.label">
                 <div class="qrcode-block">
@@ -1199,6 +1246,9 @@ async function refresh() {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.mcp-parameters { margin: 0 0 12px; font-size: 12px; }
+.mcp-parameters summary { cursor: pointer; }
+.mcp-parameters pre { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .channel-card-type-badge {
   font-size: var(--sui-fs-xs);
   padding: 2px 8px;

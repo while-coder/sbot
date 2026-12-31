@@ -171,6 +171,13 @@ export default {
     disconnect: 'Disconnect account',
   },
   channels: {
+    mcp_server: 'Global MCP server',
+    mcp_empty: 'Add a global server in MCP settings first.',
+    mcp_tool: 'Sending tool',
+    mcp_schema: 'View tool input schema',
+    mcp_template: 'JSON argument template',
+    mcp_hint: 'Use {text} for the message and fixed values for recipients. Scheduled notifications call this tool without further confirmation.',
+    mcp_object: 'Tool arguments must be a JSON object.',
     chat_tab: 'Chat channels',
     capability_both: 'Proactive notifications',
     capability_both_hint: 'Supports chat replies and scheduled reminders. Delivery depends on account permissions and connectivity.',

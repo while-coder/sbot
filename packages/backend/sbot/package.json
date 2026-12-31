@@ -50,6 +50,7 @@
     "channel.slack": "workspace:*",
     "channel.wechat": "workspace:*",
     "channel.wecom": "workspace:*",
+    "notify.mcp": "workspace:*",
     "notify.webhook": "workspace:*",
     "channel.xiaoai": "workspace:*",
     "commander": "catalog:",

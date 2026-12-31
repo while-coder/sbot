@@ -171,6 +171,13 @@ export default {
     disconnect: '断开账号',
   },
   channels: {
+    mcp_server: '全局 MCP 服务',
+    mcp_empty: '请先在 MCP 管理中添加全局服务。',
+    mcp_tool: '发送工具',
+    mcp_schema: '查看工具参数结构',
+    mcp_template: 'JSON 参数模板',
+    mcp_hint: '用 {text} 表示通知正文，接收人等参数请填固定值。日程触发时会直接调用所选工具，无需再次确认。',
+    mcp_object: '工具参数必须是 JSON 对象。',
     chat_tab: '聊天渠道',
     capability_both: '支持主动通知',
     capability_both_hint: '可回复聊天，也可主动向会话发送日程提醒。实际发送取决于账号权限和连接状态。',

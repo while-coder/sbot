@@ -1,3 +1,4 @@
+import { invokeMcpTool } from "../Agent/GlobalAgentToolService";
 import type { ChannelDirectory, ChannelSearchResult, ChannelAccountResolver } from 'channel.base';
 import { ChannelPlugin, ChannelPluginContext, IChannelService, ChannelSessionInfo, ChannelCapability } from "channel.base";
 import { ChannelUserRow, database, type ChannelSessionRow } from "../Core/Database";
@@ -115,6 +116,7 @@ export class ChannelManager {
             const ctx: ChannelPluginContext = {
                 config: channel.config ?? {},
                 logger: pluginLogger,
+                invokeMcpTool,
                 filterEvent,
                 initSession: async (initCtx) => {
                     const { dbUserId, dbSessionId } = await doInitSession(channelId, initCtx);

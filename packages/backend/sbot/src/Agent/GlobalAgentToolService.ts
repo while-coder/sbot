@@ -14,6 +14,18 @@ export enum BuiltinProvider {
 
 export const globalAgentToolService = new AgentToolService(GlobalLoggerService.getLoggerService());
 
+export async function invokeMcpTool(serverId: string, name: string, args: Record<string, unknown>): Promise<void> {
+    if (Object.values(BuiltinProvider).some(id => id === serverId) ||
+        !Object.prototype.hasOwnProperty.call(config.getGlobalMcpServers(), serverId)) {
+        throw new Error(`Global MCP server unavailable: ${serverId}`);
+    }
+    const providers = await globalAgentToolService.getProviderResultsByName([serverId]);
+    const tool = providers.get(serverId)?.tools.find(t => t.name === name);
+    if (!tool) throw new Error(`MCP tool unavailable: ${serverId}/${name}`);
+    // The MCP adapter throws on isError. Do not forward tool output to the caller.
+    await tool.invoke(args);
+}
+
 export async function createBuiltinCommandTools(processOwner?: string, workdir?: string, saver?: IAgentSaverService) {
     setCommandLogger(GlobalLoggerService.getLogger('Tools/Command'));
     return [

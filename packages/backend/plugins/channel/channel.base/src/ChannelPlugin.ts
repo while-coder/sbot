@@ -100,6 +100,7 @@ export interface ChannelMessageArgs {
 }
 
 export interface ChannelPluginContext {
+  invokeMcpTool(serverId: string, tool: string, args: Record<string, unknown>): Promise<void>;
   config: Record<string, any>;
   logger: any;
   filterEvent: (eventId: string) => Promise<boolean>;
